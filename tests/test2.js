@@ -15,18 +15,13 @@ const crypto = require('crypto');
   const back=await C.gunzipBytes(gz);
   console.log('gzip:', gz.length, '<', text.length, 'roundtrip:', Buffer.compare(Buffer.from(back),Buffer.from(text))===0);
 
-  // 3) encrypt/decrypt roundtrip; wrong passphrase must throw
-  const ct=await C.encryptBytes('tiger-42',text);
-  const pt=await C.decryptBytes('tiger-42',ct);
-  let wrongThrew=false;
-  try{ await C.decryptBytes('tiger-43',ct); }catch(e){ wrongThrew=true; }
-  console.log('aes-gcm:', Buffer.compare(Buffer.from(pt),Buffer.from(text))===0, 'wrong-pass throws:', wrongThrew, 'ct-overhead:', ct.length-text.length);
+  // 3) (removed) passphrase encryption: the page no longer supports it and refuses
+  //    encrypted streams; FLAG_ENC is still parsed so it can say so (see 1).
 
-  // 4) full pipeline: container -> gzip -> encrypt -> fountain @30% loss -> decrypt -> gunzip -> open
+  // 4) full pipeline: container -> gzip -> fountain @30% loss -> gunzip -> open
   const bigText=new TextEncoder().encode(JSON.stringify({rows:Array.from({length:3000},(_,i)=>({i,v:'invoice-'+i}))}));
   const cont=C.buildContainer('ledger.json','application/json',bigText);
   let payload=await C.gzipBytes(cont); let flags=C.FLAG_GZ;
-  payload=await C.encryptBytes('hunter2',payload); flags|=C.FLAG_ENC;
   const session=(Math.random()*4294967295)>>>0;
   const e2=C.makeEncoder(payload,600,session,flags);
   const d2=C.makeDecoder(session,payload.length,600);
@@ -39,7 +34,6 @@ const crypto = require('crypto');
   }
   const hh=C.parseHeader(e2.frame(999999));
   let buf=d2.assemble();
-  if(hh.flags&C.FLAG_ENC) buf=await C.decryptBytes('hunter2',buf);
   if(hh.flags&C.FLAG_GZ) buf=await C.gunzipBytes(buf);
   const out=C.openContainer(buf);
   const same=Buffer.compare(Buffer.from(out.data),Buffer.from(bigText))===0;

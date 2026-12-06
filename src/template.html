@@ -62,11 +62,11 @@ input[type=password]{font-family:var(--mono);font-size:13px;background:var(--pan
 
 .stage{display:flex;flex-direction:column;align-items:center;gap:14px}
 .card{background:#fff;padding:14px;border-radius:2px;cursor:pointer;width:min(82vw,480px)}
-.card .qgrid{display:grid;gap:8px}
+.card .qgrid{display:grid;gap:8px;justify-content:center;align-content:center}
 .card canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
 .card.small{width:min(34vw,150px);line-height:0}
 .card:fullscreen{display:flex;align-items:center;justify-content:center;padding:0;background:#fff;cursor:zoom-out;width:auto}
-.card:fullscreen .qgrid{width:min(97vw,calc(97vh * var(--gaspect,1)))}
+.card:fullscreen .qgrid{width:auto}
 
 .readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:2px;overflow:hidden}
 .cell{background:var(--panel);padding:10px;min-width:0}
@@ -114,6 +114,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.05.4</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -128,19 +129,17 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
   <div class="panel" id="pickPanel">
     <h2>File</h2>
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a file to send">
-      <p>Drop a file here, or click to choose</p>
+      <p>Drop files or a folder here, or click to choose</p>
       <small>Ctrl+V pastes text or a copied file. Nothing leaves this tab — there is nowhere to upload to.</small>
     </div>
-    <input type="file" id="file" class="hidden">
+    <input type="file" id="file" class="hidden" multiple>
+    <input type="file" id="folder" class="hidden" webkitdirectory>
     <div class="row" style="margin-top:12px">
+      <button id="sendFolder">Send a folder…</button>
       <button id="testSig">Send test signal</button>
-      <span class="note" style="margin:0">Streams 256 KB of incompressible noise through six settings in turn, then the receiver tells you which one your camera actually sustains. Start the camera on the other machine first.</span>
+      <span class="note" style="margin:0">Streams 256 KB of incompressible noise through eight settings in turn, then the receiver tells you which one your camera actually sustains. Start the camera on the other machine first.</span>
     </div>
     <p class="note hidden" id="calApplied" style="color:var(--accent)"></p>
-    <div class="knob" style="margin-top:16px">
-      <label for="pass">Passphrase <b id="passState">off — sends in the clear</b></label>
-      <input type="password" id="pass" placeholder="Optional. The receiver types the same phrase to unlock." autocomplete="off" spellcheck="false">
-    </div>
   </div>
 
   <div class="panel hidden" id="calPanel">
@@ -191,6 +190,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <div class="cell"><dt>Fingerprint</dt><dd id="sHash" class="sm">—</dd></div>
       <div class="cell"><dt>Receiver</dt><dd id="sAck" class="hi sm">not watching</dd></div>
     </dl>
+    <p class="verdict hidden" id="paintWarn" style="margin:12px 0 0"></p>
     <p class="note" id="sNote">Every code is a fresh random mix of the file's blocks, so the receiver can join late, miss codes, and still finish. Click the codes for fullscreen.</p>
   </div>
 
@@ -203,17 +203,12 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
     </div>
     <div class="knobs">
       <div class="knob">
-        <label for="grid">Codes on screen <b id="gridV">1×1</b></label>
-        <input type="range" id="grid" min="1" max="3" value="1">
+        <label for="cols">Columns <b id="colsV">1</b></label>
+        <input type="range" id="cols" min="1" max="10" value="1">
       </div>
       <div class="knob">
-        <label for="shape">Arrangement <b id="shapeV">auto</b></label>
-        <select id="shape">
-          <option value="auto" selected>Auto — match this screen</option>
-          <option value="wide">Wide (for 16:9 cameras)</option>
-          <option value="square">Square</option>
-          <option value="tall">Tall (portrait phone)</option>
-        </select>
+        <label for="rows">Rows <b id="rowsV">1</b></label>
+        <input type="range" id="rows" min="1" max="6" value="1">
       </div>
       <div class="knob">
         <label for="fps">Swaps per second <b id="fpsV">10</b></label>
@@ -221,7 +216,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       </div>
       <div class="knob">
         <label for="bs">Bytes per code <b id="bsV">600</b></label>
-        <input type="range" id="bs" min="200" max="2000" step="100" value="600">
+        <input type="range" id="bs" min="200" max="2800" step="100" value="600">
       </div>
       <div class="knob">
         <label for="ecc">Error correction <b id="eccV">L — densest</b></label>
@@ -244,11 +239,6 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
   <div class="panel hidden" id="donePanel">
     <h2 id="doneTitle">Complete</h2>
     <p id="doneMsg" style="margin:0 0 14px"></p>
-    <div class="row hidden" id="unlockRow" style="margin-bottom:14px">
-      <input type="password" id="rpass" placeholder="Passphrase" autocomplete="off" spellcheck="false" style="flex:1;min-width:170px;width:auto">
-      <button class="primary" id="unlock">Unlock</button>
-    </div>
-    <p class="note hidden" id="unlockMsg" style="margin:0 0 14px;color:var(--bad)"></p>
     <button class="primary" id="save">Save file</button>
     <button id="again">Receive another</button>
     <p class="note" id="doneHash"></p>
@@ -260,6 +250,16 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <button class="primary" id="startCam">Start camera</button>
       <select id="camSel" class="hidden"></select>
       <button id="stopCam" class="hidden">Stop</button>
+    </div>
+    <div class="row hidden" id="storeRow" style="margin-top:10px">
+      <button id="storeBtn">Saved progress</button>
+      <span class="note" id="storeNote" style="margin:0"></span>
+    </div>
+    <div class="hidden" id="storeList" style="margin-top:10px"></div>
+    <div class="row hidden" id="dirRow" style="margin-top:10px">
+      <button id="pickDir">Save into a folder…</button>
+      <button id="reuseDir" class="hidden"></button>
+      <span class="note" id="dirNote" style="margin:0">Received files go to your Downloads folder.</span>
     </div>
     <p class="note" id="camNote">Point it at the sending screen. Fill the frame with the codes, hold steady, avoid glare. Codes you miss are re-mixed and sent again, so you can start late and still get the whole file.</p>
     <video id="cam" class="hidden" playsinline muted style="margin-top:12px"></video>
@@ -298,6 +298,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <div class="cell"><dt>Px / module</dt><dd id="rPpm" class="hi">—</dd></div>
       <div class="cell"><dt>Optics</dt><dd id="rVerdict" class="sm">—</dd></div>
     </dl>
+    <p class="verdict" id="rAdvice" style="margin:12px 0 0">Watching how this setup reads the codes…</p>
     <!-- The ACK code sits above the block grid on purpose. The grid grows with
          the file, and anything below it gets pushed off a large transfer's
          screen -- including the one thing the sender's camera needs to see. -->
@@ -320,10 +321,10 @@ __LIBSRC__
 <script>/* ==== jsQR by Cosmo Wolfe — Apache-2.0 (last-resort decoder) ==== */
 __JSQR__
 </script>
-<script>/* ==== zxing-wasm reader glue — Apache-2.0 ==== */
+<script id="zxglue">/* ==== zxing-wasm reader glue — Apache-2.0 ==== */
 __ZXJS__
 </script>
-<script type="text/plain" id="zxb64">__ZXWASM_B64__</script>
+<script type="text/plain" id="zxb64" data-enc="gzip">__ZXWASM_B64__</script>
 <script>
 /* qrcode-generator + the Lightwire core live once in #libsrc; evaluated here for the
    main thread and re-used verbatim as the Web Worker body for the frame factory. */
@@ -352,15 +353,19 @@ $("tabSend").onclick=function(){setRole("send")};
 $("tabRecv").onclick=function(){setRole("recv")};
 
 /* ---------- wake locks ---------- */
-var wakeLocks={s:null,r:null};
+var wakeLocks={s:null,r:null},wantAwake={s:false,r:false};
 function stayAwake(which){
+  wantAwake[which]=true;
   if(!("wakeLock" in navigator)) return;
   navigator.wakeLock.request("screen").then(function(l){
+    /* released while the request was pending: let it go at once */
+    if(!wantAwake[which]){ l.release().catch(function(){}); return; }
     if(wakeLocks[which]) wakeLocks[which].release().catch(function(){});
     wakeLocks[which]=l;
   }).catch(function(){});
 }
 function releaseAwake(which){
+  wantAwake[which]=false;
   if(wakeLocks[which]){ wakeLocks[which].release().catch(function(){}); wakeLocks[which]=null; }
 }
 document.addEventListener("visibilitychange",function(){
@@ -396,6 +401,20 @@ function b64ToBytes(s){
   for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i);
   return out;
 }
+/* The ZXing engine is stored gzipped (0.94 MB -> 0.40 MB, which takes the
+   whole file from 1.7 MB to about 1.0 MB) and unpacked once, on first use. */
+var wasmPromise=null;
+function getWasm(){
+  if(wasmPromise) return wasmPromise;
+  var el=document.getElementById("zxb64");
+  if(!el) return (wasmPromise=Promise.resolve(null));
+  var bytes=b64ToBytes(el.textContent);
+  if(el.getAttribute("data-enc")!=="gzip") return (wasmPromise=Promise.resolve(bytes));
+  wasmPromise=LW.gunzipBytes(bytes).catch(function(){return null});
+  return wasmPromise;
+}
+function srcW(s){ return s.videoWidth||s.displayWidth||s.width||0; }
+function srcH(s){ return s.videoHeight||s.displayHeight||s.height||0; }
 function dist(a,b){ var dx=a.x-b.x,dy=a.y-b.y; return Math.sqrt(dx*dx+dy*dy); }
 /* Engine cascade: native BarcodeDetector (macOS/Android Chrome) -> embedded ZXing-WASM
    (Windows/Linux/Firefox get the same C++ engine class, offline) -> jsQR last resort.
@@ -416,18 +435,98 @@ function getEngine(){
         }};
       }).catch(function(){return null});
     };
+    /* ZXing in background workers. Measured on a 1080p frame with a 3x3 grid:
+       32 ms per frame on the main thread, one frame at a time, with the page
+       frozen meanwhile; two workers decoded 60 frames/s with every code found,
+       leaving the main thread free for the fountain decoder. The main-thread
+       reader below stays as the fallback. */
+    var ZX_OPTS={formats:["QRCode"],tryHarder:true,tryRotate:false,tryDownscale:false,maxNumberOfSymbols:16};
+    var ZX_TAIL=[
+"var cv=null,ctx=null,O=null;",
+"function dst(a,b){var dx=a.x-b.x,dy=a.y-b.y;return Math.sqrt(dx*dx+dy*dy);}",
+"onmessage=function(ev){var m=ev.data;",
+" if(m.type==='init'){O=m.opts;ZXingWASM.prepareZXingModule({overrides:{wasmBinary:m.wasm},fireImmediately:true});",
+"   ZXingWASM.readBarcodes(new ImageData(16,16),{formats:['QRCode']}).then(function(){postMessage({type:'ready'})},function(e){postMessage({type:'fail'})});return;}",
+" var bm=m.bitmap,list=null;",
+" try{var w=bm.width,h=bm.height;",
+"   if(!cv||cv.width!==w||cv.height!==h){cv=new OffscreenCanvas(w,h);ctx=cv.getContext('2d',{willReadFrequently:true});}",
+"   ctx.drawImage(bm,0,0);bm.close();var img=ctx.getImageData(0,0,w,h);}",
+" catch(e){postMessage({type:'res',list:null});return;}",
+" ZXingWASM.readBarcodes(img,O).then(function(rs){",
+"   postMessage({type:'res',list:rs.length?rs.map(function(r){var p=r.position;return {text:r.text,w:p?dst(p.topLeft,p.topRight):0};}):null});",
+" },function(){postMessage({type:'res',list:null});});",
+"};"].join("\n");
+    var tryZXPool=function(){
+      try{
+        if(!window.Worker||typeof OffscreenCanvas==="undefined"||!window.createImageBitmap) return Promise.resolve(null);
+        var glue=document.getElementById("zxglue");
+        if(!glue) return Promise.resolve(null);
+        return getWasm().then(function(bin){
+        if(!bin) return null;
+        var url=URL.createObjectURL(new Blob([glue.textContent+"\n"+ZX_TAIL],{type:"text/javascript"}));
+        var n=Math.min(3,Math.max(2,(navigator.hardwareConcurrency||2)-1));
+        var pool=[];
+        var boots=[];
+        for(var i=0;i<n;i++) boots.push(new Promise(function(res){
+          var w=new Worker(url), done=false;
+          var t=setTimeout(function(){ if(!done){done=true;try{w.terminate()}catch(e){} res(null);} },10000);
+          w.onerror=function(){ if(!done){done=true;clearTimeout(t);try{w.terminate()}catch(e){} res(null);} };
+          w.onmessage=function(ev){
+            if(done) return; done=true; clearTimeout(t);
+            if(ev.data.type!=="ready"){ try{w.terminate()}catch(e){} res(null); return; }
+            res(w);
+          };
+          w.postMessage({type:"init",wasm:bin.buffer.slice(0),opts:ZX_OPTS});
+        }));
+        return Promise.all(boots).then(function(ws){
+          ws.forEach(function(w){ if(w) pool.push({w:w,cb:null}); });
+          if(!pool.length) return null;
+          pool.forEach(function(s){
+            s.w.onmessage=function(ev){ var cb=s.cb; s.cb=null; if(cb) cb(ev.data.list||null); };
+            s.w.onerror=function(){ var cb=s.cb; s.cb=null; if(cb) cb(null); };
+          });
+          var fallback=null;
+          return {kind:"zxing",threads:pool.length,parallel:pool.length,read:function(video,cnv,ctx){
+            if(!pool.length){   /* every worker hung and was dropped: read on the main thread */
+              if(!fallback) fallback=tryZX().catch(function(){return null});
+              return fallback.then(function(z){ return z?z.read(video,cnv,ctx):null; });
+            }
+            var w=srcW(video),h=srcH(video);
+            if(!w||!h) return Promise.resolve(null);
+            var slot=null;
+            for(var i=0;i<pool.length;i++) if(!pool[i].cb){ slot=pool[i]; break; }
+            if(!slot) return Promise.resolve(null);
+            slot.cb=function(){};   /* reserve before the async bitmap */
+            /* a bitmap made from a camera frame is handed over as it is */
+            return (typeof ImageBitmap!=="undefined"&&video instanceof ImageBitmap?Promise.resolve(video):createImageBitmap(video)).then(function(bm){
+              return new Promise(function(res){
+                /* a worker that never answers would hold its slot forever */
+                var dog=setTimeout(function(){
+                  if(slot.cb!==done) return;
+                  slot.cb=null; try{slot.w.terminate()}catch(e){}
+                  var k=pool.indexOf(slot); if(k>=0) pool.splice(k,1);
+                  res(null);
+                },8000);
+                var done=function(list){ clearTimeout(dog); res(list); };
+                slot.cb=done; slot.w.postMessage({bitmap:bm},[bm]);
+              });
+            },function(){ slot.cb=null; return null; });
+          }};
+        });
+        });
+      }catch(e){ return Promise.resolve(null); }
+    };
     var tryZX=function(){
       try{
         if(typeof ZXingWASM==="undefined"||!ZXingWASM.readBarcodes) return Promise.resolve(null);
-        var el=document.getElementById("zxb64");
-        if(!el) return Promise.resolve(null);
-        var bin=b64ToBytes(el.textContent);
-        ZXingWASM.prepareZXingModule({overrides:{wasmBinary:bin.buffer},fireImmediately:true});
+        return getWasm().then(function(bin){
+        if(!bin) return null;
+        ZXingWASM.prepareZXingModule({overrides:{wasmBinary:bin.buffer.slice(0)},fireImmediately:true});
         /* warm the module with a no-op read so first real frame is fast */
         var probe=new ImageData(16,16);
         return ZXingWASM.readBarcodes(probe,{formats:["QRCode"]}).then(function(){
           return {kind:"zxing",read:function(video,cnv,ctx){
-            var w=video.videoWidth,h=video.videoHeight;
+            var w=srcW(video),h=srcH(video);
             if(!w||!h) return Promise.resolve(null);
             if(cnv.width!==w){cnv.width=w;cnv.height=h;}
             ctx.drawImage(video,0,0,w,h);
@@ -455,14 +554,15 @@ function getEngine(){
               }).catch(function(){return null});
           }};
         }).catch(function(){return null});
+        });
       }catch(e){ return Promise.resolve(null); }
     };
     tryNative().then(function(nat){
       if(nat) return resolve(nat);
-      tryZX().then(function(zx){
+      tryZXPool().catch(function(){return null}).then(function(zp){ return zp||tryZX(); }).catch(function(){return null}).then(function(zx){
         if(zx) return resolve(zx);
         resolve({kind:"jsqr",read:function(video,cnv,ctx){
-          var w=video.videoWidth,h=video.videoHeight;
+          var w=srcW(video),h=srcH(video);
           if(!w||!h) return Promise.resolve(null);
           var side=Math.min(w,h), sx=(w-side)>>1, sy=(h-side)>>1;
           if(cnv.width!==side){cnv.width=side;cnv.height=side;}
@@ -498,44 +598,31 @@ function fmt(n){ return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/104
 var enc=null,sendTimer=null,sent=0,paused=false,sessionId=0,fileMeta=null,beginToken=0;
 var gridC=1,gridR=1,cellCanvas=[],streamT0=0,paintBase=0;
 function cellCount(){ return gridC*gridR; }
-/* Which way should the codes be laid out? A square grid on a 16:9 camera can
-   only be enlarged until its HEIGHT fills the frame -- the sensor's side
-   margins are simply thrown away, 44% of its pixels. An arrangement matching
-   the sensor's shape lets the camera move closer until both dimensions fill,
-   and every code lands bigger. Measured as capacity (cells x span^2): 4x2 is
-   158% of 3x3 on a 1080p sensor, with one FEWER code to draw. The trap is
-   that "wider is better" is false past the sensor's own ratio -- 9x1 is 35%.
-   The sender cannot see the camera, so auto matches its own screen, which is
-   nearly always the same shape as the webcam pointed at it. */
-function arrangement(d,shape){
-  if(shape==="auto"){
-    var a=(screen.width||1)/(screen.height||1);
-    shape=a>=1.6?"wide":a<=0.7?"tall":"square";
-  }
-  if(shape==="wide") return [[2,1],[3,2],[4,2]][d-1];
-  if(shape==="tall") return [[1,2],[2,3],[2,4]][d-1];
-  return [[d,d]][0];
-}
+/* Columns and Rows are plain sliders, so the receiver can tell the operator
+   exactly which values to set. Each code is then drawn as large as fits. */
 function applyArrangement(){
-  var cr=arrangement(+$("grid").value,$("shape").value);
-  gridC=cr[0]; gridR=cr[1];
-  $("gridV").textContent=gridC+"×"+gridR;
-  $("shapeV").textContent=$("shape").value;
+  gridC=+$("cols").value; gridR=+$("rows").value;
+  $("colsV").textContent=gridC; $("rowsV").textContent=gridR;
 }
+function setGrid(c,r){ $("cols").value=c; $("rows").value=r; applyArrangement(); }
+/* screens about 16:10 or wider get the wide preset grids */
+function wideScreen(){ return (screen.width||1)/(screen.height||1)>=1.5; }
 var ackVideo=$("ackCam"),ackCanvas=document.createElement("canvas"),ackCtx=ackCanvas.getContext("2d",{willReadFrequently:true});
 var ackLoop=null,ackBusy=false;
 
 /* ----- the frame factory: workers pre-render QR frames so the paint loop never blocks ----- */
+/* Render workers only draw. The page keeps the one copy of the file and builds
+   each code's bytes itself (a few XORs, tens of microseconds); a worker gets
+   those ~1 KB of bytes and does the expensive part, the QR code (~4 ms).
+   Workers used to hold a full copy of the file each: 1.4 GB of tab for a
+   500 MB file. */
 var WORKER_TAIL=[
-"var ENC=null,GEN=0,STRIDE=1,SEED=1,ECCL='L',MASK=-1,MASKN=0;",
+"var GEN=-1,ECCL='L',MASK=-1,MASKN=0;",
 "onmessage=function(ev){var m=ev.data;",
-" if(m.type==='init'){GEN=m.gen;ECCL=m.ecc;STRIDE=m.stride;SEED=m.start;",
-"   MASK=-1;MASKN=0;",
-"   ENC=LW.makeEncoder(new Uint8Array(m.payload),m.blockSize,m.session,m.flags);return;}",
-" if(m.type==='gen'&&ENC&&m.gen===GEN){",
-"   for(var i=0;i<m.n;i++){",
-"     var seed=SEED; SEED+=STRIDE;",
-"     var frame=ENC.frame(seed);",
+" if(m.type==='render'){",
+"   if(m.gen!==GEN){GEN=m.gen;ECCL=m.ecc;MASK=-1;MASKN=0;}",
+"   for(var i=0;i<m.frames.length;i++){",
+"     var frame=new Uint8Array(m.frames[i]);",
 "     var text=LW.base45Encode(frame);",
 "     var q=qrcode(0,ECCL); q.addData(text,'Alphanumeric');",
 /* Search the mask once, then reuse it. The search is 86% of the cost of
@@ -552,12 +639,17 @@ var WORKER_TAIL=[
 "     var rgba=new Uint8ClampedArray(size*size*4);",
 "     rgba.fill(255);",
 "     for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(q.isDark(r,c)){var o=((r+pad)*size+(c+pad))*4;rgba[o]=0;rgba[o+1]=0;rgba[o+2]=0;}",
-"     postMessage({gen:m.gen,size:size,rgba:rgba.buffer},[rgba.buffer]);",
+"     postMessage({gen:m.gen,idx:m.idx[i],size:size,rgba:rgba.buffer},[rgba.buffer]);",
 "   }",
 " }};"
 ].join("\n");
 
-var workers=[],frameQ=[],genId=0,pendingGen=0,mainSeed=1,cellPhase=0;
+var workers=[],frameQ=[],genId=0,pendingGen=0,mainSeed=1,seedStart=1,cellPhase=0,activeN=0;
+/* Workers render in parallel, so codes come back out of order. They are put
+   back in sequence before display: the receiver judges how many codes it
+   missed from gaps in the sequence numbers, and shuffled codes look like gaps. */
+var rIdx=0,rNext=0,rHold=new Map();
+function dropWorkers(){ activeN=0; }
 function bootWorkers(){
   if(workers.length||!window.Worker||!window.URL||!URL.createObjectURL) return;
   try{
@@ -569,40 +661,66 @@ function bootWorkers(){
         var m=ev.data;
         if(m.gen!==genId) return;
         pendingGen--;
-        frameQ.push(m);
+        rHold.set(m.idx,m);
+        while(rHold.has(rNext)){ frameQ.push(rHold.get(rNext)); rHold.delete(rNext); rNext++; }
       };
-      w.onerror=function(){ workers.forEach(function(x){try{x.terminate()}catch(e){}}); workers=[]; };
+      w.onerror=function(){ workers.forEach(function(x){try{x.terminate()}catch(e){}}); workers=[]; activeN=0; };
       workers.push(w);
     }
   }catch(e){ workers=[]; }
 }
-function initWorkers(payload,blockSize,flags){
-  frameQ=[]; pendingGen=0; mainSeed=1;
-  var ecc=ECC[+$("ecc").value];
-  for(var i=0;i<workers.length;i++){
-    var copy=payload.buffer.slice(payload.byteOffset,payload.byteOffset+payload.byteLength);
-    workers[i].postMessage({type:"init",gen:genId,payload:copy,blockSize:blockSize,
-      session:sessionId,flags:flags,ecc:ecc,stride:workers.length,start:i+1},[copy]);
-  }
+function initWorkers(){
+  frameQ=[]; pendingGen=0; mainSeed=seedStart; rIdx=0; rNext=0; rHold=new Map();
+  activeN=workers.length;
   refill();
 }
 function refill(){
-  if(!workers.length||!enc) return;
-  var cells=cellCount(), low=cells*3, want=cells*8;
+  if(!activeN||!enc) return;
+  var cells=cellCount(), low=cells*3, want=Math.min(cells*8,Math.max(low+activeN,96));
   if(frameQ.length+pendingGen<low){
-    var per=Math.ceil(want/workers.length);
-    for(var i=0;i<workers.length;i++){
-      workers[i].postMessage({type:"gen",n:per,gen:genId});
-      pendingGen+=per;
+    var ecc=ECC[+$("ecc").value], parts=[];
+    for(var i=0;i<activeN;i++) parts.push({frames:[],idx:[]});
+    /* one code to each worker in turn, so they all advance together */
+    for(var k=0;k<want;k++){ var pt=parts[k%activeN]; pt.frames.push(enc.frame(mainSeed++).buffer); pt.idx.push(rIdx++); }
+    for(var j=0;j<activeN;j++){
+      if(!parts[j].frames.length) continue;
+      workers[j].postMessage({type:"render",gen:genId,ecc:ecc,frames:parts[j].frames,idx:parts[j].idx},parts[j].frames);
+      pendingGen+=parts[j].frames.length;
     }
   }
 }
+/* A code stretched to fill its cell gets modules of 2.6 screen pixels, drawn
+   as a mix of 2s and 3s, and display scaling or browser zoom makes that
+   worse. Using the screen's pixel ratio, each code is sized to a whole number
+   of physical pixels per module whenever there is room for 2 or more; no
+   Windows setting has to change. */
+var codeSize=0, modulePx=0;
+function sizeCells(){
+  if(!codeSize||!cellCanvas.length) return;
+  var dpr=window.devicePixelRatio||1, fs=document.fullscreenElement===qrCard, gap=Math.round(8*dpr)/dpr, aw, ah;
+  if(fs){ aw=window.innerWidth*0.97; ah=window.innerHeight*0.97; }
+  else { aw=qrCard.clientWidth-28; ah=Infinity; }
+  var cell=Math.min((aw-gap*(gridC-1))/gridC,(ah-gap*(gridR-1))/gridR);
+  var k=Math.floor(cell*dpr/codeSize), css=k>=2?codeSize*k/dpr:cell;
+  modulePx=k>=2?k:cell*dpr/codeSize;
+  for(var i=0;i<cellCanvas.length;i++){ cellCanvas[i].style.width=css+"px"; cellCanvas[i].style.height=css+"px"; }
+  var g=$("qrGrid");
+  g.style.gap=gap+"px";
+  g.style.gridTemplateColumns="repeat("+gridC+","+css+"px)";
+  /* start the grid on a whole device pixel, so no module straddles two */
+  g.style.transform="";
+  if(k>=2){ var bx=g.getBoundingClientRect(), fx=bx.left*dpr-Math.round(bx.left*dpr), fy=bx.top*dpr-Math.round(bx.top*dpr);
+    if(fx||fy) g.style.transform="translate("+(-fx/dpr)+"px,"+(-fy/dpr)+"px)"; }
+}
+document.addEventListener("fullscreenchange",function(){ sizeCells(); });
+window.addEventListener("resize",function(){ sizeCells(); });
 function blit(cv,f){
   if(cv.width!==f.size){cv.width=f.size;cv.height=f.size;}
+  if(f.size!==codeSize){ codeSize=f.size; sizeCells(); }
   cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(f.rgba),f.size,f.size),0,0);
 }
 function buildGrid(){
-  var g=$("qrGrid"); g.innerHTML="";
+  var g=$("qrGrid"); g.innerHTML=""; codeSize=0;
   g.style.gridTemplateColumns="repeat("+gridC+",1fr)";
   g.style.setProperty("--gaspect",(gridC/gridR).toString());
   cellCanvas=[];
@@ -613,7 +731,7 @@ function buildGrid(){
 }
 
 /* ----- the calibration ladder -----
-   Six settings that span the space the three levers actually reach. The sweep
+   Eight settings that span the space the three levers actually reach. The sweep
    drives each one in turn at CAL_FPS, which is deliberately faster than any
    preset: it makes the RECEIVER the bottleneck, so what comes back is the
    camera's ceiling rather than the ladder's. The rung number rides in the
@@ -623,45 +741,72 @@ function buildGrid(){
    because a 4x2 on a 16:9 sensor carries 158% of a 3x3's optical capacity --
    and they will simply lose the ranking on a portrait camera, which is the
    sweep working, not failing. */
-var CAL_LADDER=[
-  {c:1,r:1,b:600},  {c:1,r:1,b:1400},
-  {c:2,r:2,b:800},  {c:2,r:2,b:1100},
-  {c:4,r:2,b:900},  {c:4,r:2,b:1200},
-  {c:3,r:3,b:800},  {c:3,r:3,b:1000}
-];
+var CAL_LADDER=[];   /* worked out for this screen when the sweep starts (calLayouts) */
 var CAL_AIM=15;      /* rung number reserved for the aiming phase; never ranked */
-var CAL_FPS=20;      /* swaps per second while sweeping */
-var CAL_MS=12000;    /* how long each rung runs unless held */
+/* Swaps per second while sweeping. Deliberately slow: each layout is shown
+   long enough for every code to be seen several times, so the receiver
+   measures how READABLE it is. The receiver then works out the swap speed
+   itself, from its own frame rate and decoding time. */
+var CAL_FPS=6;
+var CAL_MS=10000;    /* how long each rung runs unless held */
 var CAL_SETTLE=2500; /* discarded at the start of a rung: focus hunts, code size changed */
 var CAL_QUIET=5000;  /* receiver: silence this long ends the sweep */
 var calRung=0,calActive=false,calTimer=null,calTick=null,calBytes=null,calRungT0=0,calStats=[],calRec=null,calKnobs=null,calAiming=false,calHeld=false;
 
 function calLabel(r){ return r.c+"×"+r.r+" · "+r.b+" B"; }
+/* The densest useful layout for each size of module, on this screen in full
+   screen: for 6 down to 2 physical pixels per module, the columns, rows and
+   bytes per code that carry the most data per swap. A camera needs bigger
+   modules, a capture card reads small ones; the receiver measures which of
+   these it can actually read. At most 30 codes per swap, so the sender can
+   still paint them. */
+function calLayouts(){
+  var dpr=window.devicePixelRatio||1, gap=8*dpr, W, H;
+  if(document.fullscreenElement===qrCard){ W=window.innerWidth*dpr*0.97; H=window.innerHeight*dpr*0.97; }
+  else { W=(qrCard.clientWidth-28)*dpr; H=Math.max(200,window.innerHeight-160)*dpr; }
+  var ecc=+$("ecc").value||0, bsMax=[2800,2200,1500][ecc]||1500;
+  var cand=[];
+  for(var b=300;b<=bsMax;b+=100){
+    var m=modulesForBytes(b,ecc); if(!m) continue;
+    var S=m+8;
+    for(var c=1;c<=10;c++) for(var r=1;r<=6;r++){
+      if(c*r>30) continue;
+      var k=Math.floor(Math.min((W-gap*(c-1))/c,(H-gap*(r-1))/r)/S);
+      if(k>=2) cand.push({c:c,r:r,b:b,k:k,load:c*r*b});
+    }
+  }
+  var out=[], used={};
+  [6,5,4,3,2].forEach(function(px){
+    var best=null;
+    cand.forEach(function(x){ if(x.k>=px&&(!best||x.load>best.load||(x.load===best.load&&x.c*x.r<best.c*best.r))) best=x; });
+    if(best&&!used[best.c+"x"+best.r+"x"+best.b]){ used[best.c+"x"+best.r+"x"+best.b]=1; out.push({c:best.c,r:best.r,b:best.b,k:best.k}); }
+  });
+  return out;
+}
 
 /* ----- knobs & presets ----- */
-$("grid").oninput=function(){var cr=arrangement(+this.value,$("shape").value);$("gridV").textContent=cr[0]+"×"+cr[1];};
-$("grid").onchange=function(){ if(calActive) return; applyArrangement(); clearPreset(); if(fileMeta) begin(); };
-$("shape").onchange=function(){ if(calActive) return; applyArrangement(); clearPreset(); if(fileMeta) begin(); };
+["cols","rows"].forEach(function(id){
+  $(id).oninput=function(){ $(id+"V").textContent=this.value; };
+  $(id).onchange=function(){ if(calActive) return; applyArrangement(); clearPreset(); if(fileMeta) begin(); };
+});
 $("fps").oninput=function(){$("fpsV").textContent=this.value; if(calActive) return; clearPreset(); if(sendTimer) restartTimer();};
 $("bs").oninput=function(){$("bsV").textContent=this.value;};
 $("bs").onchange=function(){ if(calActive) return; clearPreset(); if(fileMeta) begin(); };
 $("gz").onchange=function(){ if(calActive) return; if(fileMeta) begin(); };
 $("ecc").oninput=function(){$("eccV").textContent=ECCNAME[+this.value]};
 $("ecc").onchange=function(){ if(calActive) return; if(fileMeta) begin(); };
-$("pass").oninput=function(){$("passState").textContent=this.value?"AES-256-GCM":"off — sends in the clear";};
 
-function applyPreset(btn,f,b,d){
+function applyPreset(btn,f,b,c,r){
   ["pSteady","pFast","pLudicrous"].forEach(function(id){$(id).setAttribute("aria-pressed",id===btn)});
   $("fps").value=f; $("fpsV").textContent=f;
   $("bs").value=b; $("bsV").textContent=b;
-  $("grid").value=d;
-  applyArrangement();
+  setGrid(c,r);
   if(fileMeta) begin();
 }
 function clearPreset(){ ["pSteady","pFast","pLudicrous"].forEach(function(id){$(id).setAttribute("aria-pressed","false")}); }
-$("pSteady").onclick=function(){applyPreset("pSteady",10,600,1)};
-$("pFast").onclick=function(){applyPreset("pFast",12,1000,2)};
-$("pLudicrous").onclick=function(){applyPreset("pLudicrous",15,1400,3)};
+$("pSteady").onclick=function(){applyPreset("pSteady",10,600,1,1)};
+$("pFast").onclick=function(){applyPreset("pFast",12,1000,2,2)};
+$("pLudicrous").onclick=function(){ if(wideScreen()) applyPreset("pLudicrous",15,1400,4,2); else applyPreset("pLudicrous",15,1400,3,3); };
 
 /* ----- file intake ----- */
 $("drop").onclick=function(){$("file").click()};
@@ -670,9 +815,41 @@ $("drop").ondragover=function(e){e.preventDefault();this.classList.add("over")};
 $("drop").ondragleave=function(){this.classList.remove("over")};
 $("drop").ondrop=function(e){
   e.preventDefault(); this.classList.remove("over");
+  var items=e.dataTransfer.items, entries=[];
+  if(items) for(var i=0;i<items.length;i++){ var en=items[i].webkitGetAsEntry&&items[i].webkitGetAsEntry(); if(en) entries.push(en); }
+  if(entries.length&&(entries.length>1||entries[0].isDirectory)){
+    dropStatus("Listing the dropped files…");
+    walkEntries(entries).then(function(list){ dropStatus(null); loadMany(list); },
+      function(err){ dropStatus(null); alert("Could not list the dropped files"+(err&&err.message?": "+err.message:"")+"."); });
+    return;
+  }
   if(e.dataTransfer.files.length) load(e.dataTransfer.files[0]);
 };
-$("file").onchange=function(){ if(this.files.length) load(this.files[0]); };
+$("file").onchange=function(){
+  var fs=[].slice.call(this.files); this.value="";
+  if(fs.length===1) load(fs[0]); else if(fs.length) loadMany(fs.map(function(f){ return {file:f,path:f.name}; }));
+};
+$("sendFolder").onclick=function(){ $("folder").click(); };
+$("folder").onchange=function(){
+  var fs=[].slice.call(this.files); this.value="";
+  if(fs.length) loadMany(fs.map(function(f){ return {file:f,path:f.webkitRelativePath||f.name}; }));
+};
+/* every file under the dropped folders, with its path */
+function walkEntries(entries){
+  var out=[];
+  function visit(en){
+    if(en.isFile) return new Promise(function(res,rej){ en.file(function(f){ out.push({file:f,path:en.fullPath.replace(/^\/+/,"")}); res(); },rej); });
+    var rd=en.createReader();
+    return new Promise(function(res,rej){
+      var kids=[];
+      (function more(){ rd.readEntries(function(batch){
+        if(!batch.length){ kids.reduce(function(p,k){ return p.then(function(){ return visit(k); }); },Promise.resolve()).then(res,rej); return; }
+        kids=kids.concat([].slice.call(batch)); more();
+      },rej); })();
+    });
+  }
+  return entries.reduce(function(p,en){ return p.then(function(){ return visit(en); }); },Promise.resolve()).then(function(){ return out; });
+}
 document.addEventListener("paste",function(e){
   if(role!=="send"||$("pickPanel").classList.contains("hidden")) return;
   var tag=(e.target&&e.target.tagName)||"";
@@ -698,11 +875,10 @@ $("testSig").onclick=function(){ startCalibration(); };
 /* The sweep drives the knobs, so it has to hand them back. Without this the
    user is left looking at whatever the last rung happened to be -- 3x3 at
    1200 B -- and would send their next real file at a setting nothing measured. */
-function saveKnobs(){ return {g:$("grid").value,sh:$("shape").value,b:$("bs").value,f:$("fps").value}; }
+function saveKnobs(){ return {c:$("cols").value,r:$("rows").value,b:$("bs").value,f:$("fps").value}; }
 function restoreKnobs(k){
   if(!k) return;
-  $("grid").value=k.g; $("shape").value=k.sh;
-  applyArrangement();
+  setGrid(k.c,k.r);
   $("bs").value=k.b;   $("bsV").textContent=k.b;
   $("fps").value=k.f;  $("fpsV").textContent=k.f;
 }
@@ -715,6 +891,7 @@ function restoreKnobs(k){
    clock running, and start the sweep only when the picture is as good as it is
    going to get. */
 function startCalibration(){
+  loadToken++; dropGz(null); dropStatus(null);
   if(!calBytes) calBytes=testNoise();
   if(!calKnobs) calKnobs=saveKnobs();
   calStats=[]; calRec=null; calActive=true; calRung=0; calHeld=false;
@@ -737,23 +914,53 @@ function beginAiming(){
   $("calStart").classList.remove("hidden");
   $("calHold").classList.add("hidden");
   $("calNext").classList.add("hidden");
-  $("grid").value=2; $("shape").value="square"; applyArrangement();
+  setGrid(2,2);
   $("bs").value=900; $("bsV").textContent=900;
   $("fps").value=CAL_FPS; $("fpsV").textContent=CAL_FPS;
   clearPreset();
-  fileMeta={bytes:calBytes,name:"lightwire-test.bin",type:"application/octet-stream"};
+  fileMeta=memFile(calBytes,"lightwire-test.bin","application/octet-stream");
   begin();
 }
+var calFull=false;   /* the sweep is running in full screen */
 $("calStart").onclick=function(){
   if(!calAiming) return;
   calAiming=false; calRung=0;
-  $("calHead").textContent="Calibrating";
-  $("calHint").textContent="Each setting runs for "+Math.round(CAL_MS/1000)+" seconds. Hold one if you want to keep adjusting on it; missed codes cost nothing either way.";
   $("calStart").classList.add("hidden");
-  $("calHold").classList.remove("hidden");
-  $("calNext").classList.remove("hidden");
-  nextRung();
+  /* the layouts are worked out for the whole screen, so the sweep runs there;
+     if full screen is refused, they are worked out for the page instead */
+  var go=function(){
+    if(!calActive) return;
+    calFull=document.fullscreenElement===qrCard;
+    CAL_LADDER=calLayouts();
+    $("calHead").textContent="Calibrating";
+    $("calHint").textContent=(calFull?"Full screen: Space holds a setting, the right arrow skips to the next, Esc pauses. ":"Full screen was not available, so the settings fit this window. ")
+      +"Each setting runs for "+Math.round(CAL_MS/1000)+" seconds. Missed codes cost nothing either way.";
+    $("calHold").classList.remove("hidden");
+    $("calNext").classList.remove("hidden");
+    nextRung();
+  };
+  var fsP=null;
+  try{ if(!document.fullscreenElement&&qrCard.requestFullscreen) fsP=qrCard.requestFullscreen(); }catch(e){}
+  if(fsP&&fsP.then) fsP.then(function(){ setTimeout(go,250); },go); else go();
 };
+/* Leaving full screen mid-sweep would measure the next settings at the wrong
+   size, so the sweep holds until the codes are clicked back to full screen. */
+document.addEventListener("fullscreenchange",function(){
+  if(!calActive||calAiming||!calFull||!calRung) return;
+  if(document.fullscreenElement===qrCard){
+    if(calHeld) $("calHold").click();
+    $("calHint").textContent="Back in full screen. Space holds a setting, the right arrow skips to the next.";
+  } else {
+    if(!calHeld) $("calHold").click();
+    $("calHint").textContent="Paused because the codes left full screen. Click the codes to continue, or press Done to stop.";
+  }
+});
+document.addEventListener("keydown",function(e){
+  if(!calActive||calAiming||!calRung||document.fullscreenElement!==qrCard) return;
+  if(e.key===" "){ e.preventDefault(); $("calHold").click(); }
+  else if(e.key==="ArrowRight"){ e.preventDefault(); $("calNext").click(); }
+});
+function leaveFull(){ try{ if(document.fullscreenElement) document.exitFullscreen().catch(function(){}); }catch(e){} }
 $("calHold").onclick=function(){
   calHeld=!calHeld;
   this.textContent=calHeld?"Resume timer":"Hold this one";
@@ -773,11 +980,11 @@ function nextRung(){
   calRung++;
   if(calRung>CAL_LADDER.length){ endCalibration(); return; }
   var r=CAL_LADDER[calRung-1];
-  gridC=r.c; gridR=r.r; $("gridV").textContent=r.c+"×"+r.r;
+  setGrid(r.c,r.r);
   $("bs").value=r.b;   $("bsV").textContent=r.b;
   $("fps").value=CAL_FPS; $("fpsV").textContent=CAL_FPS;
   clearPreset();
-  fileMeta={bytes:calBytes,name:"lightwire-test.bin",type:"application/octet-stream"};
+  fileMeta=memFile(calBytes,"lightwire-test.bin","application/octet-stream");
   begin();
   calRungT0=Date.now();
   calTimer=setTimeout(nextRung,CAL_MS);
@@ -803,6 +1010,7 @@ function paintCalProgress(){
 }
 function endCalibration(){
   calActive=false; calRung=0; calAiming=false; calHeld=false;
+  if(calFull){ calFull=false; leaveFull(); }
   $("calStart").classList.add("hidden");
   $("calHold").classList.add("hidden"); $("calHold").textContent="Hold this one";
   $("calNext").classList.add("hidden");
@@ -810,6 +1018,7 @@ function endCalibration(){
   if(calTick){clearInterval(calTick);calTick=null;}
   if(sendTimer){clearInterval(sendTimer);sendTimer=null;}
   enc=null; fileMeta=null; frameQ=[]; pendingGen=0; genId++;
+  dropWorkers();
   releaseAwake("s");
   restoreKnobs(calKnobs); calKnobs=null;
   $("sendPanel").classList.add("hidden");
@@ -818,7 +1027,7 @@ function endCalibration(){
   $("calResults").classList.remove("hidden");
   $("calBar").style.width="100%";
   $("calHead").textContent="Calibration done";
-  $("calNow").textContent="Six settings sent. The measurement is on the receiving screen.";
+  $("calNow").textContent="All "+CAL_LADDER.length+" settings sent. The measurement is on the receiving screen.";
   $("calHint").textContent="Nothing is being sent now — the quiet is what tells the receiver the sweep is over.";
   renderCalTable();
   showRecommendation();
@@ -852,17 +1061,17 @@ function applyRung(n,fps){
   f=Math.max(2,Math.min(30,Math.round(f)));
   /* express the winning arrangement through the knobs so what the user sees
      afterwards is exactly what won */
-  $("shape").value=(r.c>r.r)?"wide":(r.c<r.r)?"tall":"square";
-  applyPreset(null,f,r.b,Math.max(r.c,r.r)>=3?3:Math.max(r.c,r.r));
+  applyPreset(null,f,r.b,r.c,r.r);
   $("calPanel").classList.add("hidden");
   $("pickPanel").classList.remove("hidden");
   $("knobPanel").classList.remove("hidden");
-  $("calApplied").textContent="Signal set to "+calLabel(r)+" · "+f+" swaps/s. Drop a file to send it.";
+  $("calApplied").textContent="Signal set to "+calLabel(r)+" · "+f+" swaps/s. Drop a file to send it, then click the codes so they fill the screen.";
   $("calApplied").classList.remove("hidden");
 }
 function cancelCalibration(keepStreaming){
   var last=calRung;
   calActive=false; calRung=0; calAiming=false; calHeld=false;
+  if(calFull){ calFull=false; leaveFull(); }
   if(calTimer){clearTimeout(calTimer);calTimer=null;}
   if(calTick){clearInterval(calTick);calTick=null;}
   $("calPanel").classList.add("hidden");
@@ -871,7 +1080,7 @@ function cancelCalibration(keepStreaming){
   calKnobs=null;
   if(keepStreaming&&last){
     /* drop the rung marker but keep the codes flowing at the current setting */
-    fileMeta={bytes:calBytes,name:"lightwire-test.bin",type:"application/octet-stream"};
+    fileMeta=memFile(calBytes,"lightwire-test.bin","application/octet-stream");
     begin();
   } else {
     stopSender();
@@ -894,17 +1103,20 @@ $("calDone").onclick=function(){
 
      - The RECEIVER is the expensive side. Almost every code that arrives sits
        in a pile of unresolved mixes until the cascade at the end, so memory
-       climbs steadily for the whole transfer. Measured on a 300 MB / 393,217
-       block decode: about 4x the file size at peak, plus one contiguous buffer
-       the size of the file when it is finally assembled. Call it ~1.2 GB for
-       300 MB.
+       climbs steadily for the whole transfer. The page peaks near 1.3x the
+       file (measured on 200 MB; it was 2.3x, and 4.2x counting garbage, before
+       slab storage), and while the file is handed to the browser as a Blob the
+       machine briefly holds about 2x. Call it ~600 MB for 300 MB.
      - Time is linear and predictable: at a real measured 83 KB/s, 300 MB is
        about an hour, and both screens have to stay awake for all of it.
 
    So: a hard stop only where a browser genuinely will not follow, and an
    informed yes/no in between rather than a refusal. The numbers in the prompt
    are computed from the settings actually selected, not from a guess. */
-var SIZE_CAP=512*1024*1024;   /* beyond here the receiver's peak is past what browsers give a tab */
+/* The receiver holds about 1.3x the file in the page (slab decoder, measured
+   on 200 MB) and the sender about 1x plus ~0.3 GB: 2 GB needs roughly 3 GB on
+   each side. The stream's length field would allow 4 GB. */
+var SIZE_CAP=2048*1024*1024;
 var SIZE_WARN=64*1024*1024;   /* beyond here it is a long sit, so say so and let the user choose */
 function transferEstimate(bytes){
   var perSec=(+$("fps").value)*cellCount()*(+$("bs").value);
@@ -915,7 +1127,7 @@ function load(f){
   if(f.size>SIZE_CAP){
     alert("That file is "+fmt(f.size)+", and Lightwire stops at "+fmt(SIZE_CAP)+".\n\n"
       +"The limit is the receiving machine, not the sending one: it holds every code it has "
-      +"caught until the very end, which costs roughly four times the file size in memory. "
+      +"caught until the very end, which costs about twice the file size in memory. "
       +"Past this point a browser tab runs out before the transfer finishes.\n\n"
       +"Send a zip of just the parts you need.");
     return;
@@ -926,70 +1138,227 @@ function load(f){
       +"At your current setting that is at least "+e.text+" of unbroken streaming, "
       +"and in practice longer, because the camera never catches every code shown.\n\n"
       +"Both screens must stay awake and the camera must not move. The receiving machine "
-      +"will hold about "+fmt(f.size*4)+" in memory before it finishes.\n\n"
+      +"will hold about "+fmt(f.size*2)+" in memory before it finishes.\n\n"
       +"Send it anyway?")) return;
   }
-  f.arrayBuffer().then(function(buf){
-    startFile(new Uint8Array(buf),f.name,f.type||"application/octet-stream");
+  var my=++loadToken, type=f.type||"application/octet-stream";
+  dropStatus("Reading "+f.name+"… 0%");
+  readIntoContainer(f,f.name,type,function(p){
+    if(my!==loadToken) return false;
+    dropStatus("Reading "+f.name+"… "+Math.floor(p*100)+"%"); return true;
+  }).then(function(r){
+    if(my!==loadToken) return;
+    dropStatus(null);
+    useFile({container:r.container,sha:r.sha,name:f.name,type:type,size:f.size});
+  }).catch(function(e){
+    if(my!==loadToken) return;
+    dropStatus(null);
+    alert("Could not read "+f.name+(e&&e.message?": "+e.message:"")+". If it is very large, the browser may not have enough memory for it.");
   });
 }
-function startFile(bytes,name,type){
-  fileMeta={bytes:bytes,name:name,type:type};
-  $("sHash").textContent="—";
-  LW.sha256Hex(bytes).then(function(h){ if(fileMeta&&fileMeta.bytes===bytes) $("sHash").textContent=fp(h); }).catch(function(){});
+var loadToken=0, DROP_TEXT=$("drop").querySelector("p").textContent;
+function dropStatus(t){ $("drop").querySelector("p").textContent=t||DROP_TEXT; }
+/* Reads the file in pieces straight into the buffer it is sent from, with the
+   CRC worked out on the way: one file-sized buffer, never two, and the page
+   stays responsive. A 300 MB file used to freeze the page for 1.8 s and then
+   8 s before anything showed, and keep two copies. */
+/* files: one File, or a bundle [{file,path}] (then extra carries the list) */
+async function readIntoContainer(files,name,type,onProgress,extra){
+  if(!Array.isArray(files)) files=[{file:files}];
+  var size=0; files.forEach(function(x){ size+=x.file.size; });
+  var reserve=LW.containerReserve(name,type,size,extra);
+  var buf=new Uint8Array(reserve+size), crc=0xFFFFFFFF, pos=0, sha=LW.sha256Init(), last=0;
+  for(var i=0;i<files.length;i++){
+    var f=files[i].file, end=pos+f.size;
+    if(!f.stream){
+      var all=new Uint8Array(await f.arrayBuffer());
+      if(all.length!==f.size) throw new Error("the file changed while it was being read");
+      buf.set(all,reserve+pos); crc=LW.crc32Update(crc,all); LW.sha256Update(sha,all); pos+=all.length; all=null;
+    } else {
+      var rd=f.stream().getReader();
+      for(;;){
+        var x=await rd.read(); if(x.done) break;
+        var v=x.value;
+        if(pos+v.length>end) throw new Error("the file changed while it was being read");
+        buf.set(v,reserve+pos); crc=LW.crc32Update(crc,v); LW.sha256Update(sha,v); pos+=v.length;
+        /* reads of a local file resolve back to back as microtasks, which the
+           browser counts as one long task: hand control back every 4 MB (the
+           SHA-256 runs ~120 MB/s, so a slice is ~35 ms) */
+        if(pos-last>=(4<<20)){ last=pos; if(onProgress(size?pos/size:1)===false){ try{ rd.cancel(); }catch(e){} throw new Error("superseded"); } await LW.yieldTask(); }
+      }
+    }
+    if(pos!==end) throw new Error((files.length>1?files[i].path+": ":"")+"the file changed while it was being read");
+    if(files.length>1&&onProgress(size?pos/size:1)===false) throw new Error("superseded");
+  }
+  var h=LW.sha256Final(sha);
+  return {container:LW.sealContainer(buf,reserve,name,type,size,(crc^0xFFFFFFFF)>>>0,h,extra),sha:h};
+}
+/* several files or a folder: one stream, unpacked or zipped by the receiver */
+var BUNDLE_MAX_FILES=5000;
+function loadMany(list){
+  list=list.filter(function(x){ return x&&x.file; });
+  if(!list.length){ alert("There were no files in what you chose."); return; }
+  if(list.length===1&&list[0].path.indexOf("/")<0){ load(list[0].file); return; }
+  if(list.length>BUNDLE_MAX_FILES){ alert("That is "+list.length+" files; Lightwire bundles up to "+BUNDLE_MAX_FILES+". Zip them first, or send fewer."); return; }
+  var total=0; list.forEach(function(x){ total+=x.file.size; });
+  if(total>SIZE_CAP){ alert("Those files add up to "+fmt(total)+", and Lightwire stops at "+fmt(SIZE_CAP)+" per transfer. Send them in smaller groups."); return; }
+  if(total>SIZE_WARN){
+    var e=transferEstimate(total);
+    if(!confirm(list.length+" files, "+fmt(total)+" in all, is a long transfer.\n\nAt your current setting that is at least "+e.text
+      +" of unbroken streaming. The receiving machine will hold about "+fmt(total*2)+" in memory before it finishes.\n\nSend them anyway?")) return;
+  }
+  /* unique paths, and a name for the bundle: the folder's, if they share one */
+  var seen=Object.create(null), paths=list.map(function(x){
+    var pth=String(x.path||x.file.name).replace(/\\/g,"/").replace(/^\/+/,""), q=pth, k=2;
+    while(seen[q.toLowerCase()]){ var d=pth.lastIndexOf("."); q=d>pth.lastIndexOf("/")+0&&d>0?pth.slice(0,d)+" ("+k+")"+pth.slice(d):pth+" ("+k+")"; k++; }
+    seen[q.toLowerCase()]=1; return q;
+  });
+  var top=paths[0].split("/")[0], same=paths.every(function(p){ return p.indexOf("/")>0&&p.split("/")[0]===top; });
+  var name=(same?top:"Lightwire bundle ("+list.length+" files)")+".zip";
+  var extra={f:list.map(function(x,i){ return [paths[i],x.file.size]; })};
+  if(new TextEncoder().encode(JSON.stringify(extra)).length>(1<<20)-4096){ alert("The names of those "+list.length+" files are too long in total for one bundle. Zip them first, or send fewer."); return; }
+  var my=++loadToken;
+  dropStatus("Reading "+list.length+" files… 0%");
+  readIntoContainer(list.map(function(x,i){ return {file:x.file,path:paths[i]}; }),name,"application/zip",function(p){
+    if(my!==loadToken) return false;
+    dropStatus("Reading "+list.length+" files… "+Math.floor(p*100)+"%"); return true;
+  },extra).then(function(r){
+    if(my!==loadToken) return;
+    dropStatus(null);
+    useFile({container:r.container,sha:r.sha,name:name,type:"application/zip",size:total,count:list.length,fmt:3});
+  }).catch(function(e){
+    if(my!==loadToken) return;
+    dropStatus(null);
+    alert("Could not read the files"+(e&&e.message?": "+e.message:"")+".");
+  });
+}
+/* in-memory payloads (pasted text, the calibration noise) */
+function memFile(bytes,name,type){
+  var h=LW.sha256Sync(bytes);
+  return {container:LW.buildContainer(name,type,bytes,h),sha:h,name:name,type:type,size:bytes.length};
+}
+function startFile(bytes,name,type){ loadToken++; dropStatus(null); useFile(memFile(bytes,name,type)); }
+function useFile(m){
+  m.gz=undefined; m.gzWork=null;
+  dropGz(m);
+  fileMeta=m;
+  $("sHash").textContent=fp(m.sha);
   begin();
+}
+/* The file part of the container, as a view. */
+function fileView(m){ return m.container.subarray(m.container.length-m.size); }
+
+/* Compression runs in a worker on a transferred buffer, so the page never
+   freezes (a 300 MB gzip on the page took 8 s of solid freeze). It first tries
+   three 1 MB samples and skips the whole file if they do not shrink by 10%:
+   video, photos, zips and the like gain nothing and would cost a second copy. */
+var GZ_WORKER=[
+"onmessage=async function(e){",
+" var v=e.data.v, SAMPLE=1<<20;",
+" async function deflate(parts){",
+"  var cs=new CompressionStream('gzip'), wr=cs.writable.getWriter(), rd=cs.readable.getReader(), out=[], n=0;",
+"  var pump=(async function(){ for(;;){ var x=await rd.read(); if(x.done) break; out.push(x.value); n+=x.value.length; } })();",
+"  for(var i=0;i<parts.length;i++){ for(var k=0;k<parts[i].length;k+=SAMPLE) await wr.write(parts[i].slice(k,k+SAMPLE)); }",
+"  await wr.close(); await pump; return {out:out,n:n};",
+" }",
+" try{",
+"  if(typeof CompressionStream==='undefined') throw 0;",
+"  var L=v.length, picks=L<=3*SAMPLE?[v]:[v.subarray(0,SAMPLE),v.subarray((L>>1)-(SAMPLE>>1),(L>>1)+(SAMPLE>>1)),v.subarray(L-SAMPLE)];",
+"  var probe=await deflate(picks), plen=0; picks.forEach(function(p){plen+=p.length;});",
+"  if(probe.n>plen*0.9){ postMessage({v:v,gz:null},[v.buffer]); return; }",
+"  var r=L<=3*SAMPLE?probe:await deflate([v]);",
+"  if(r.n>=L-64){ postMessage({v:v,gz:null},[v.buffer]); return; }",
+"  var gz=new Uint8Array(r.n),o=0; r.out.forEach(function(c){gz.set(c,o);o+=c.length;});",
+"  postMessage({v:v,gz:gz},[v.buffer,gz.buffer]);",
+" }catch(err){ postMessage({v:v,gz:null},[v.buffer]); }",
+"};"].join("\n");
+var gzWorkerUrl=null, gzLive=null;
+/* a compression run for a file nobody is sending any more: stop it and let its buffer go */
+function dropGz(keep){
+  if(gzLive&&gzLive.m!==keep){ try{ gzLive.w.terminate(); }catch(e){} gzLive=null; }
+}
+function gzipFor(m){
+  if(m.gz!==undefined) return Promise.resolve(m.gz);
+  if(m.gzWork) return m.gzWork;
+  m.gzWork=Promise.resolve().then(function(){ return new Promise(function(res){
+    if(fileMeta!==m) return;   /* abandoned while the fingerprint ran */
+    if(typeof Worker==="undefined"){ m.gz=null; res(null); return; }
+    var w;
+    try{
+      if(!gzWorkerUrl) gzWorkerUrl=URL.createObjectURL(new Blob([GZ_WORKER],{type:"text/javascript"}));
+      w=new Worker(gzWorkerUrl);
+    }catch(e){ m.gz=null; res(null); return; }
+    dropStatus("Checking whether "+m.name+" compresses…");
+    if(!$("sendPanel").classList.contains("hidden")) $("sWire").textContent="compressing…";
+    w.onmessage=function(ev){
+      if(gzLive&&gzLive.w===w) gzLive=null;
+      m.container=ev.data.v; m.gz=ev.data.gz||null; m.gzWork=null;
+      w.terminate(); if(fileMeta===m) dropStatus(null); res(m.gz);
+    };
+    w.onerror=function(){ if(gzLive&&gzLive.w===w) gzLive=null; w.terminate(); if(fileMeta===m){ dropStatus(null); stopSender(); $("sendPanel").classList.add("hidden"); $("pickPanel").classList.remove("hidden"); alert("Compressing "+m.name+" failed and the file has to be chosen again."); } };
+    var v=m.container; m.container=null; gzLive={w:w,m:m};
+    w.postMessage({v:v},[v.buffer]);
+  }); });
+  return m.gzWork;
 }
 
 /* ----- start / restart the stream ----- */
+var SNOTE_DEFAULT=$("sNote").textContent;
 function begin(){
   var my=++beginToken;
   var m=fileMeta; if(!m) return;
   if(sendTimer){clearInterval(sendTimer);sendTimer=null;}
   var blockSize=+$("bs").value;
+  /* The largest QR (version 40) holds 4296 / 3391 / 2420 characters at
+     L / M / Q, about 2848 / 2244 / 1597 bytes once base45 and the 16-byte
+     header are taken off. Above that a code would paint nothing at all. */
+  var bsMax=[2800,2200,1500][+$("ecc").value]||1500;
+  if(blockSize>bsMax){ blockSize=bsMax; $("bs").value=bsMax; $("bsV").textContent=String(bsMax); }
   /* A calibration rung measures the optical link, so it carries neither gzip
-     nor encryption: the test payload is incompressible anyway, and a PBKDF2
-     pass per rung would only add startup latency to every measurement. */
-  var pass=calRung?"":$("pass").value;
-  if(pass&&!LW.subtleOK()){
-    alert("Encryption needs a secure page. The browser only enables crypto on https or http://localhost — run  python -m http.server  in this folder and open the page from there.");
-    return;
-  }
-  var container=LW.buildContainer(m.name,m.type,m.bytes);
-  var work=Promise.resolve({payload:container,flags:0});
-  if($("gz").checked&&!calRung){
-    work=work.then(function(st){
-      return LW.gzipBytes(st.payload).then(function(g){
-        if(g&&g.length<st.payload.length-64) return {payload:g,flags:st.flags|LW.FLAG_GZ};
-        return st;
-      }).catch(function(){return st});
-    });
-  }
-  if(pass){
-    work=work.then(function(st){
-      return LW.encryptBytes(pass,st.payload).then(function(ct){
-        return {payload:ct,flags:st.flags|LW.FLAG_ENC};
-      });
-    });
-  }
-  work.then(function(st){
+     its test payload is incompressible anyway. */
+  /* The container is built once per file (see load); compression is tried
+     once and remembered, so changing a knob only rebuilds the encoder. */
+  /* a compression run still in flight owns the buffer: wait for it first */
+  var work=(m.gzWork||Promise.resolve()).then(function(){
+    return ($("gz").checked&&!calRung)?gzipFor(m):null;
+  });
+  work.then(function(gz){
+    var st=gz?{payload:gz,flags:LW.FLAG_GZ}:{payload:m.container,flags:0};
     if(my!==beginToken) return;
     st.flags|=(+$("ecc").value&3)<<2;
     st.flags=LW.withRung(st.flags,calRung);
     genId++;
-    sessionId=(Math.random()*4294967295)>>>0;
-    enc=LW.makeEncoder(st.payload,blockSize,sessionId,st.flags);
-    sent=0; paused=false; mainSeed=1;
+    /* The transfer ID comes from the file itself, so a sender restarted after
+       an interruption is recognised by the receiver, which then resumes. The
+       first code starts at a random point, so a restart sends codes the
+       receiver does not have yet. Calibration keeps a random ID. */
+    sessionId=calRung?((Math.random()*4294967295)>>>0)
+      :LW.crc32(new TextEncoder().encode([m.sha,m.name,m.type,m.size,st.flags&LW.FLAG_GZ,st.payload.length,
+        LW.crc32(st.payload.subarray(0,Math.min(st.payload.length,(1<<20)+65536))),
+        LW.crc32(st.payload.subarray(Math.max(0,st.payload.length-65536)))].join("|")));
+    /* during the sweep each code's seed carries the layout (columns in the
+       top 4 bits, rows in the next 4), so the receiver knows exactly what it
+       was shown and can name slider values */
+    seedStart=(calRung&&calRung!==CAL_AIM)?((((gridC&15)<<28)|((gridR&15)<<24)|1)>>>0)
+      :calRung?1:1+Math.floor(Math.random()*0x3FFFFFFF);
+    enc=LW.makeEncoder(st.payload,blockSize,sessionId,st.flags,m.fmt||2);
+    sent=0; paused=false; mainSeed=seedStart; ackLive=-1;
     bootWorkers();
     buildGrid();
-    if(workers.length) initWorkers(st.payload,blockSize,st.flags);
+    if(workers.length) initWorkers(); else activeN=0;
+    $("sNote").textContent=SNOTE_DEFAULT;
     $("pickPanel").classList.add("hidden");
     $("sendPanel").classList.remove("hidden");
-    $("sName").textContent=m.name.length>18?m.name.slice(0,16)+"…":m.name;
-    $("sWire").textContent=fmt(st.payload.length)+((st.flags&LW.FLAG_GZ)?" ↓gz":"")+((st.flags&LW.FLAG_ENC)?" 🔒":"");
+    $("sHash").textContent=fp(m.sha);
+    $("sName").textContent=(m.count?m.count+" files · ":"")+(m.name.length>18?m.name.slice(0,16)+"…":m.name);
+    $("sWire").textContent=fmt(st.payload.length)+((st.flags&LW.FLAG_GZ)?" ↓gz":"");
     $("sK").textContent=enc.K;
     $("pause").textContent="Pause";
     stayAwake("s");
     restartTimer();
+  }).catch(function(e){
+    if(my!==beginToken) return;
+    alert("Could not prepare this file for sending"+(e&&e.message?": "+e.message:"")+".");
   });
 }
 function restartTimer(){
@@ -1004,6 +1373,19 @@ function restartTimer(){
 }
 /* codes this machine actually got onto the screen, which is not the same as the
    rate it was asked for -- the worker queue can run dry at high grid counts */
+/* If this computer cannot draw the codes as fast as the knobs ask, say so in
+   plain words, with the value it can actually keep up with. */
+var paintWarnAt=0;
+function paintCheck(){
+  if(calActive||!enc||!sendTimer||paused){ if($("paintWarn")) $("paintWarn").classList.add("hidden"); return; }
+  var pr=paintRate(), want=(+$("fps").value)*cellCount(), el=$("paintWarn");
+  if(!el) return;
+  if(pr&&want&&pr<want*0.85&&Date.now()-paintWarnAt>4000){
+    el.textContent="This computer draws about "+Math.round(pr)+" codes per second, less than the "+want+" asked for. Set Swaps per second to "+Math.max(2,Math.floor(pr/cellCount()))+", or lower Bytes per code.";
+    el.classList.remove("hidden");
+  } else if(pr>=want*0.95) el.classList.add("hidden");
+}
+setInterval(paintCheck,2000);
 function paintRate(){
   var s=(Date.now()-streamT0)/1000;
   return (streamT0&&s>0.4)?(sent-paintBase)/s:0;
@@ -1014,13 +1396,14 @@ function tick(){
   var cells=cellCount();
   for(var i=0;i<cells;i++){
     var slot=(cellPhase+i)%cells;
-    if(workers.length){
+    if(activeN){
       var f=frameQ.shift();
       if(!f){ cellPhase=(cellPhase+i)%cells; $("sSent").textContent=sent; return; }
       blit(cellCanvas[slot],f);
     } else {
       /* no-worker fallback: synchronous generation, slower but functional */
       drawQR(cellCanvas[slot],LW.base45Encode(enc.frame(mainSeed++)),ECC[+$("ecc").value]);
+      if(cellCanvas[slot].width!==codeSize){ codeSize=cellCanvas[slot].width; sizeCells(); }
     }
     sent++;
   }
@@ -1029,6 +1412,9 @@ function tick(){
 }
 $("pause").onclick=function(){
   paused=!paused; this.textContent=paused?"Resume":"Pause";
+  /* after the receiver confirmed it has the file the stream timer is stopped;
+     Resume has to start it again, not just flip the label */
+  if(!paused&&!sendTimer&&enc){ restartTimer(); stayAwake("s"); }
 };
 $("stop").onclick=function(){
   stopSender();
@@ -1036,12 +1422,14 @@ $("stop").onclick=function(){
   $("knobPanel").classList.remove("hidden"); $("pickPanel").classList.remove("hidden");
 };
 function stopSender(){
-  beginToken++; genId++;
+  beginToken++; genId++; loadToken++; dropGz(null); dropStatus(null);
   if(sendTimer){clearInterval(sendTimer);sendTimer=null;}
   if(calTimer){clearTimeout(calTimer);calTimer=null;}
   if(calTick){clearInterval(calTick);calTick=null;}
-  calActive=false; calRung=0; calAiming=false; calHeld=false;
-  enc=null; fileMeta=null; frameQ=[]; pendingGen=0;
+  if(calActive&&calFull){ leaveFull(); }
+  calActive=false; calRung=0; calAiming=false; calHeld=false; calFull=false;
+  enc=null; fileMeta=null; frameQ=[]; pendingGen=0; rHold=new Map();
+  dropWorkers();
   stopWatching(); releaseAwake("s");
 }
 
@@ -1055,12 +1443,19 @@ qrCard.onclick=fsToggle;
 qrCard.onkeydown=function(e){ if(e.key==="Enter"||e.key===" "){e.preventDefault();fsToggle();} };
 
 /* --- back-channel: read the receiver's progress code --- */
-$("watch").onclick=function(){ ackLoop?stopWatching():startWatching(); };
+var watchOpening=false,watchGen=0,ackLive=-1;
+$("watch").onclick=function(){ if(watchOpening) return; ackLoop?stopWatching():startWatching(); };
 function startWatching(){
+  watchOpening=true;
+  var my=++watchGen;
   openCamera(ackVideo,null,"environment").then(function(){
+    if(my!==watchGen){ closeCamera(ackVideo); return; }
     $("watch").textContent="Stop watching";
     $("sAck").textContent="looking…";
     getEngine().then(function(eng){
+      /* busy until the loop exists, so a second click cannot start a second camera */
+      if(my!==watchGen) return;
+      watchOpening=false;
       ackLoop=setInterval(function(){
         if(ackBusy) return; ackBusy=true;
         eng.read(ackVideo,ackCanvas,ackCtx).then(function(list){
@@ -1079,6 +1474,10 @@ function startWatching(){
               if(parts[c].charAt(0)==="C") takeRecommendation(parts[c]);
               else if(parts[c].charAt(0)==="P") est=parseInt(parts[c].slice(1),16);
             }
+            /* Only trust progress for the stream on screen now. A receiver still
+               showing the finished code from the last file would otherwise stop
+               the next file the moment the sender saw it. */
+            if(parseInt(parts[1],16)!==sessionId) continue;
             var got=parseInt(parts[2],16),K=parseInt(parts[3],16);
             var rate=parts.length>4?parseInt(parts[4],16):null;
             if(!K||isNaN(got)) continue;
@@ -1088,6 +1487,8 @@ function startWatching(){
             var pct=(est!==null&&!isNaN(est))?Math.min(99,est):Math.floor(got*100/K);
             if(got>=K) pct=100;
             $("sAck").textContent=pct+"%"+(rate?" · "+rate+"/s":"");
+            if(got<K) ackLive=sessionId;
+            if(got>=K&&ackLive!==sessionId&&!(enc&&sent>=enc.K)){ $("sAck").textContent="waiting for the receiver to start"; continue; }
             if(got>=K){
               $("sAck").textContent="done";
               $("sNote").textContent="The receiver has the whole file. You can stop sending.";
@@ -1098,17 +1499,16 @@ function startWatching(){
         },function(){ackBusy=false});
       },400);
     });
-  }).catch(function(){ $("sAck").textContent="no camera"; });
+  }).catch(function(){ if(my===watchGen){ watchOpening=false; $("sAck").textContent="no camera"; } });
 }
-/* "C" + rung(2) + arrangement(1: (cols-1)*4+(rows-1)) + bytes(4) + fps(2), hex.
+/* "C" + rung(2) + columns(1) + rows(1) + bytes(4) + fps(2), hex.
    The packing changed with the rectangular ladder; both sides carry the same
    ladder so the rung number is the real key and the rest is verification. */
 function takeRecommendation(field){
-  if(field.length<10) return;
-  var gv=parseInt(field.substr(3,1),16);
-  var rec={rung:parseInt(field.substr(1,2),16),c:(gv>>2)+1,r:(gv&3)+1,
-           b:parseInt(field.substr(4,4),16),fps:parseInt(field.substr(8,2),16)};
-  if(!rec.rung||isNaN(gv)||!rec.b||!rec.fps) return;
+  if(field.length<11) return;
+  var rec={rung:parseInt(field.substr(1,2),16),c:parseInt(field.substr(3,1),16),r:parseInt(field.substr(4,1),16),
+           b:parseInt(field.substr(5,4),16),fps:parseInt(field.substr(9,2),16)};
+  if(!rec.rung||!rec.c||!rec.r||!rec.b||!rec.fps) return;
   var r=CAL_LADDER[rec.rung-1];
   if(!r||r.c!==rec.c||r.r!==rec.r||r.b!==rec.b) return;   /* ladders disagree: ignore rather than guess */
   if(calRec&&calRec.rung===rec.rung&&calRec.fps===rec.fps) return;
@@ -1125,6 +1525,7 @@ function showRecommendation(){
   $("calRead").textContent="Click Apply on that row to adopt it.";
 }
 function stopWatching(){
+  watchGen++; watchOpening=false;
   if(ackLoop){clearInterval(ackLoop);ackLoop=null;}
   ackBusy=false;
   closeCamera(ackVideo);
@@ -1133,14 +1534,25 @@ function stopWatching(){
 }
 
 /* ================= RECEIVER ================= */
-var dec=null,recvSession=0,recvFlags=0,recvBs=600,scanning=false,camBusy=false,readCount=0,rateWin=[],lastPct=-1,result=null,ackClock=null,paintAt=0;
+var recvKey="",dec=null,recvSession=0,recvFlags=0,recvBs=600,scanning=false,camBusy=false,readCount=0,rateWin=[],lastPct=-1,result=null,ackClock=null,paintAt=0;
 var activeEngine=null,sessModules=0,ppmEma=0;
-var pendingRaw=null;
 var calRuns={},calLast=0,calEndTimer=null,calSeen=false,rcalRec=null,calPaintAt=0;
 var cam=$("cam"),rCanvas=document.createElement("canvas"),rCtx=rCanvas.getContext("2d",{willReadFrequently:true});
 
+var camOpening=false,scanGen=0,camSwitch=0;
+function camErrorText(e){
+  var n=e&&e.name||"Error";
+  if(n==="NotAllowedError"||n==="SecurityError") return "Camera access was blocked. Allow it from the camera icon in the address bar, then press Start camera again.";
+  if(n==="NotFoundError"||n==="OverconstrainedError") return "No camera was found on this machine.";
+  if(n==="NotReadableError"||n==="AbortError") return "The camera is busy. Close any other app or tab that is using it, then try again.";
+  return "The browser would not open a camera: "+n+".";
+}
 $("startCam").onclick=function(){
+  if(camOpening||cam.srcObject) return;
+  if(dec&&dec.isDone()){ try{ dec.release(); }catch(e){} dec=null; recvKey=""; }
+  camOpening=true;
   openCamera(cam,null,"environment").then(function(stream){
+    camOpening=false;
     $("startCam").classList.add("hidden");
     $("stopCam").classList.remove("hidden");
     initZoom(stream);
@@ -1154,16 +1566,29 @@ $("startCam").onclick=function(){
         o.value=d.deviceId; o.textContent=d.label||("Camera "+(i+1));
         sel.appendChild(o);
       });
+      var cur=cam.srcObject&&cam.srcObject.getVideoTracks()[0];
+      var curId=cur&&cur.getSettings?cur.getSettings().deviceId:"";
+      if(curId) sel.value=curId;
       sel.classList.remove("hidden");
       sel.onchange=function(){
+        var my=++camSwitch;
         closeCamera(cam);
-        openCamera(cam,sel.value).then(initZoom).catch(function(){});
+        openCamera(cam,sel.value).then(function(st){
+          if(my!==camSwitch) return;               /* a newer choice owns the video now */
+          if(!scanning){ closeCamera(cam); return; }  /* stopped while the camera was opening */
+          initZoom(st);
+        }).catch(function(e){
+          if(my!==camSwitch) return;
+          $("camNote").textContent=camErrorText(e);
+          stopReceiver();
+        });
       };
     }
     stayAwake("r");
     startScanning();
   }).catch(function(e){
-    $("camNote").textContent="The browser would not open a camera: "+e.name+". If you opened this file directly from disk, serve it from localhost instead — most browsers only allow camera access on http://localhost or https.";
+    camOpening=false;
+    $("camNote").textContent=camErrorText(e);
   });
 };
 $("stopCam").onclick=function(){ stopReceiver(); };
@@ -1208,10 +1633,27 @@ function initZoom(stream){
 
 /* decode every camera frame: requestVideoFrameCallback where available, rAF otherwise */
 var ENGINE_LABEL={native:"built-in (OS)",zxing:"ZXing (bundled)",jsqr:"jsQR (last resort)"};
+/* What the receiver measures about itself, for the sweep and the live advice:
+   camera frames delivered per second, decoding time per frame, how often a
+   frame was skipped because every decoder was busy, and codes read per frame. */
+var RX={fr:[],skip:0,att:0,decMs:0,threads:1,pf:[],u:[],d:[]};
+function rxFrame(){ var t=Date.now(); RX.fr.push(t); while(RX.fr.length&&t-RX.fr[0]>4000) RX.fr.shift(); }
+function rxDecoded(ms,n){
+  RX.decMs=RX.decMs?RX.decMs*0.9+ms*0.1:ms; RX.att++;
+  var t=Date.now(); RX.pf.push([t,n]); while(RX.pf.length&&t-RX.pf[0][0]>8000) RX.pf.shift();
+}
+function camFps(){
+  if(RX.fallback){
+    /* the fallback loop only sees the frames it had time to decode, so ask the camera */
+    try{ var tr=cam.srcObject&&cam.srcObject.getVideoTracks()[0], fr=tr&&tr.getSettings().frameRate; if(fr) return fr; }catch(e){}
+  }
+  var f=RX.fr; return f.length>5?(f.length-1)/((f[f.length-1]-f[0])/1000):0;
+}
+function decFps(){ return RX.decMs?RX.threads*1000/RX.decMs:0; }
 function startScanning(){
   getEngine().then(function(eng){
     activeEngine=eng;
-    $("rEng").textContent=ENGINE_LABEL[eng.kind]||eng.kind;
+    $("rEng").textContent=(ENGINE_LABEL[eng.kind]||eng.kind)+(eng.threads?" · "+eng.threads+" threads":"");
     var st=cam.srcObject&&cam.srcObject.getVideoTracks()[0];
     var s=st&&st.getSettings?st.getSettings():{};
     var camDesc=(s.width&&s.height)?(s.width+"×"+s.height+(s.frameRate?"@"+Math.round(s.frameRate):"")):"";
@@ -1219,27 +1661,94 @@ function startScanning(){
       ?"Reading with jsQR — dense codes above ~600 B will not decode on this browser. "
       :"Reading with "+(ENGINE_LABEL[eng.kind])+" — grid streams decode in full. ")
       +(camDesc?("Camera delivering "+camDesc+"."):"");
+    if(!cam.srcObject) return;   /* camera was stopped before the engine was ready */
     scanning=true;
+    var myGen=++scanGen;   /* a newer loop retires this one, so two never run at once */
     var schedule=function(){
-      if(!scanning) return;
+      if(!scanning||myGen!==scanGen) return;
       if(cam.requestVideoFrameCallback) cam.requestVideoFrameCallback(pump);
       else if(window.requestAnimationFrame) requestAnimationFrame(pump);
       else setTimeout(pump,50);
     };
+    /* A worker pool decodes several camera frames at once: hand each new frame
+       to a free worker and ask for the next frame straight away. Single-thread
+       engines keep the old one-at-a-time loop. */
+    var par=eng.parallel||1, inflight=0;
+    RX.threads=par; RX.decMs=0; RX.skip=0; RX.att=0; RX.fallback=false;
+    function take(list){
+      if(list) for(var i=0;i<list.length&&scanning;i++){
+        try{ handleFrame(list[i].text,list[i].w); }catch(e){}
+      }
+    }
+    /* Chrome and Edge stop drawing a minimised or hidden page, and the loop
+       below runs on drawn video frames, so reading used to stop with it. A
+       track processor hands over every camera frame whether or not the page is
+       drawn (video calls rely on it to keep camera effects running in a
+       background tab), so receiving carries on while the window is minimised.
+       It reads a clone of the camera track; the clone is stopped when the camera
+       is stopped or switched. Other browsers keep the drawn-frame loop. */
+    function trackLoop(){
+      var src=cam.srcObject&&cam.srcObject.getVideoTracks()[0];
+      if(!src||src.readyState!=="live") return false;
+      var t, reader;
+      try{ t=src.clone(); reader=new MediaStreamTrackProcessor({track:t}).readable.getReader(); }
+      catch(e){ try{ t&&t.stop(); }catch(e2){} return false; }
+      (async function(){
+        for(;;){
+          if(!scanning||myGen!==scanGen||src.readyState!=="live"||(cam.srcObject&&cam.srcObject.getVideoTracks()[0])!==src) break;
+          var r;
+          try{ r=await reader.read(); }catch(e){ break; }
+          if(r.done) break;
+          var vf=r.value;
+          rxFrame();
+          if(inflight>=par) RX.skip++;
+          if(!scanning||myGen!==scanGen||inflight>=par){ vf.close(); continue; }
+          inflight++;
+          var t0=performance.now();
+          createImageBitmap(vf).then(function(bm){
+            return Promise.resolve().then(function(){ return eng.read(bm,rCanvas,rCtx); })
+              .then(function(l){ try{ bm.close(); }catch(e){} return l; },function(){ try{ bm.close(); }catch(e){} return null; });
+          },function(){ return null; }).then(function(list){
+            inflight--;
+            rxDecoded(performance.now()-t0,list?list.length:0);
+            if(scanning&&myGen===scanGen) take(list);
+          });
+          vf.close();
+        }
+        try{ reader.cancel(); }catch(e){}
+        try{ t.stop(); }catch(e){}
+        /* camera switched: start again on the new track */
+        if(scanning&&myGen===scanGen) setTimeout(function(){ if(scanning&&myGen===scanGen&&!trackLoop()) schedule(); },150);
+      })();
+      return true;
+    }
     var pump=function(){
-      if(!scanning) return;
-      if(camBusy){ schedule(); return; }
-      camBusy=true;
-      eng.read(cam,rCanvas,rCtx).then(function(list){
-        camBusy=false;
-        if(list) for(var i=0;i<list.length;i++) handleFrame(list[i].text,list[i].w);
-        schedule();
-      },function(){ camBusy=false; schedule(); });
+      if(!scanning||myGen!==scanGen) return;
+      RX.fallback=true;
+      rxFrame();
+      if(inflight>=par){ RX.skip++; schedule(); return; }
+      inflight++;
+      var rd, t0=performance.now();
+      try{ rd=eng.read(cam,rCanvas,rCtx); }catch(e){ rd=Promise.resolve(null); }
+      var ahead=par>1;
+      if(ahead) schedule();
+      rd.then(function(list){
+        inflight--;
+        rxDecoded(performance.now()-t0,list?list.length:0);
+        if(!scanning||myGen!==scanGen) return;   /* a frame still in flight when the transfer finished or the camera stopped */
+        /* One bad code must never end the scan loop: an exception here used to
+           skip schedule() and the camera would sit there reading nothing. */
+        take(list);
+        if(!ahead) schedule();
+      },function(){ inflight--; if(!ahead) schedule(); });
     };
-    schedule();
+    if(typeof MediaStreamTrackProcessor==="function"&&trackLoop()){
+      $("camNote").textContent+=" Keeps reading while the window is minimised.";
+    } else schedule();
   });
 }
 function stopReceiver(){
+  rsFlush();
   scanning=false; camBusy=false; stopAckClock();
   closeCamera(cam);
   releaseAwake("r");
@@ -1247,6 +1756,7 @@ function stopReceiver(){
   $("stopCam").classList.add("hidden");
   $("camSel").classList.add("hidden");
   $("zoomKnob").classList.add("hidden");
+  $("focusKnob").classList.add("hidden");
 }
 
 function modulesFor(text,eccIdx){
@@ -1259,31 +1769,228 @@ function modulesFor(text,eccIdx){
   }
   return 0;
 }
+/* ---------- resume after an interruption ----------
+   Every useful code is logged to IndexedDB in ~2 MB batches (and at least
+   every 3 s), keyed by the transfer (sender's ID, length, block size, gzip).
+   When the camera next sees that transfer, the saved codes are replayed into
+   a fresh decoder first, then reading carries on. The log is deleted once the
+   file is verified; the Saved progress list deletes unfinished ones. The disk
+   cost is about the size of the file per unfinished transfer. */
+var RS={ok:typeof indexedDB!=="undefined",db:null,key:null,seq:0,codes:0,bytes:0,buf:[],bufB:0,last:0,full:false,
+  replayDec:null,chain:Promise.resolve(),info:null};
+var RS_BATCH=2<<20, RS_EVERY=3000;
+function rsOpen(){
+  if(RS.db) return Promise.resolve(RS.db);
+  return new Promise(function(res,rej){
+    var r=indexedDB.open("lightwire-resume",1);
+    r.onupgradeneeded=function(){ var db=r.result; db.createObjectStore("transfers",{keyPath:"key"}); db.createObjectStore("chunks",{keyPath:["key","seq"]}); };
+    r.onsuccess=function(){ RS.db=r.result; res(RS.db); }; r.onerror=function(){ rej(r.error); };
+  });
+}
+/* run fn(tx) in one transaction; resolves with the request's result if fn returned one */
+function rsTx(stores,mode,fn){
+  return rsOpen().then(function(db){ return new Promise(function(res,rej){
+    var tx=db.transaction(stores,mode), out=fn(tx);
+    tx.oncomplete=function(){ res(out&&typeof out==="object"&&"readyState" in out?out.result:out); };
+    tx.onerror=tx.onabort=function(){ rej(tx.error||new Error("storage error")); };
+  }); });
+}
+function rsGet(key){ return rsTx(["transfers"],"readonly",function(tx){ return tx.objectStore("transfers").get(key); }); }
+function rsList(){ return rsTx(["transfers"],"readonly",function(tx){ return tx.objectStore("transfers").getAll(); }); }
+function rsRemove(key){
+  if(RS.key===key){ RS.key=null; RS.buf=[]; RS.bufB=0; }
+  return rsTx(["transfers","chunks"],"readwrite",function(tx){
+    tx.objectStore("transfers").delete(key);
+    tx.objectStore("chunks").delete(IDBKeyRange.bound([key,0],[key,Infinity]));
+  });
+}
+/* start logging (and, if there is saved progress, replay it) for a new transfer */
+function rsBegin(key,h,d){
+  RS.key=null; RS.buf=[]; RS.bufB=0; RS.full=false; RS.info=null;
+  if(!RS.ok) return;
+  RS.replayDec=d;
+  var slow=setTimeout(function(){ slow=0; if(RS.replayDec===d&&!RS.replaying){ RS.replayDec=null; } },4000);
+  rsGet(key).then(function(info){
+    if(!slow){ return Promise.reject(new Error("slow")); } clearTimeout(slow); RS.replaying=d;
+    if(dec!==d) return;
+    if(!info){
+      info={key:key,length:h.length,blockSize:h.blockSize,gz:!!(h.flags&LW.FLAG_GZ),created:Date.now(),updated:Date.now(),chunks:0,codes:0,bytes:0,solved:0,K:d.K};
+      return rsTx(["transfers"],"readwrite",function(tx){ tx.objectStore("transfers").put(info); }).then(function(){
+        if(dec!==d) return;
+        RS.info=info; RS.key=key; RS.seq=0; RS.codes=0; RS.bytes=0; RS.replayDec=null; RS.last=Date.now();
+        if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(function(){});
+        rsRefresh();
+      });
+    }
+    return rsReplay(info,d).then(function(n){
+      if(dec!==d) return;
+      RS.info=info; RS.key=key; RS.seq=info.chunks; RS.codes=info.codes; RS.bytes=info.bytes; RS.replayDec=null; RS.last=Date.now();
+      readCount+=n; paint(); drawAck();
+      if(n) $("camNote").textContent="Resumed: "+n+" codes saved earlier were replayed. Reading carries on from there.";
+      if(d.isDone()) finish();
+    });
+  }).catch(function(){ if(dec===d){ RS.replayDec=null; RS.key=null; } }).then(function(){ if(RS.replaying===d) RS.replaying=null; });
+}
+async function rsReplay(info,d){
+  var n=0, FR=16+info.blockSize, since=0;
+  for(var seq=0;seq<info.chunks;seq++){
+    var rec=await rsTx(["chunks"],"readonly",function(tx){ return tx.objectStore("chunks").get([info.key,seq]); });
+    if(dec!==d) return n;
+    if(!rec) continue;
+    var all=new Uint8Array(rec.data);
+    for(var o=0;o+FR<=all.length;o+=FR){ if(d.push(all.subarray(o,o+FR))) n++; if(d.isDone()) break; }
+    since+=all.length;
+    $("rName").textContent="resuming "+Math.round((seq+1)*100/info.chunks)+"%";
+    if(since>=(4<<20)){ since=0; await LW.yieldTask(); if(dec!==d) return n; }
+    if(d.isDone()) break;
+  }
+  $("rName").textContent="reading…";
+  return n;
+}
+function rsLog(bytes){
+  if(!RS.key||RS.full) return;
+  RS.buf.push(bytes); RS.bufB+=bytes.length;
+  if(RS.bufB>=RS_BATCH||Date.now()-RS.last>=RS_EVERY) rsFlush();
+}
+function rsFlush(){
+  if(!RS.key||!RS.buf.length) return RS.chain;
+  var key=RS.key, parts=RS.buf, n=parts.length, cat=new Uint8Array(RS.bufB), o=0;
+  parts.forEach(function(x){ cat.set(x,o); o+=x.length; });
+  RS.buf=[]; RS.bufB=0; RS.last=Date.now();
+  var seq=RS.seq++; RS.codes+=n; RS.bytes+=cat.length;
+  var info=RS.info; info.chunks=RS.seq; info.codes=RS.codes; info.bytes=RS.bytes; info.updated=Date.now();
+  if(dec){ info.solved=dec.solvedCount; info.K=dec.K; }
+  var snap=JSON.parse(JSON.stringify(info));
+  RS.chain=RS.chain.then(function(){
+    return rsTx(["transfers","chunks"],"readwrite",function(tx){
+      tx.objectStore("chunks").put({key:key,seq:seq,data:cat.buffer,n:n});
+      tx.objectStore("transfers").put(snap);
+    });
+  }).then(function(){ if(Date.now()-(RS.shown||0)>2000){ RS.shown=Date.now(); rsRefresh(); } }).catch(function(e){
+    if(RS.key===key){
+      RS.full=true;
+      $("storeNote").textContent="Saving progress stopped"+(e&&e.name==="QuotaExceededError"?": browser storage is full.":".")+" This transfer can only resume up to here.";
+    }
+  });
+  return RS.chain;
+}
+setInterval(function(){ if(RS.key&&RS.buf.length&&Date.now()-RS.last>=RS_EVERY) rsFlush(); },1000);
+document.addEventListener("visibilitychange",function(){ if(document.hidden) rsFlush(); });
+window.addEventListener("pagehide",function(){ rsFlush(); });
+
+function rsDone(){
+  if(!RS.doneKey) return;
+  var k=RS.doneKey; RS.doneKey=null;
+  RS.chain.then(function(){ return rsRemove(k); }).then(rsRefresh,rsRefresh);
+}
+/* the Saved progress list */
+function rsRefresh(){
+  if(!RS.ok) return;
+  $("storeRow").classList.remove("hidden");
+  rsList().then(function(list){
+    var mb=0; list.forEach(function(t){ mb+=t.bytes; });
+    $("storeBtn").textContent="Saved progress ("+list.length+")";
+    if(!RS.full) $("storeNote").textContent=list.length
+      ?list.length+" unfinished transfer"+(list.length>1?"s":"")+", "+fmt(mb)+" kept in this browser until finished, deleted here, or 30 days old."
+      :"Unfinished transfers are kept in this browser so they can resume.";
+    if(!$("storeList").classList.contains("hidden")) rsDrawList(list);
+  }).catch(function(){ $("storeRow").classList.add("hidden"); });
+}
+function rsDrawList(list){
+  var el=$("storeList"); el.innerHTML="";
+  if(!list.length){ el.innerHTML='<p class="note" style="margin:0">Nothing saved.</p>'; return; }
+  list.sort(function(a,b){ return b.updated-a.updated; });
+  list.forEach(function(t){
+    var row=document.createElement("div"); row.className="row"; row.style.marginBottom="6px";
+    var p=document.createElement("span"); p.className="note"; p.style.margin="0"; p.style.flex="1";
+    var pct=t.K?Math.floor(t.solved*100/t.K):0;
+    p.textContent=fmt(t.length)+" transfer"+(t.gz?" (gzip)":"")+" · "+t.blockSize+" B per code · "+fmt(t.bytes)+" saved · "
+      +pct+"% solved at last save · "+new Date(t.updated).toLocaleString()+(t.key===RS.key?" · in progress now":"");
+    var b=document.createElement("button"); b.textContent="Delete";
+    b.onclick=function(){ rsRemove(t.key).then(rsRefresh,rsRefresh); };
+    row.appendChild(p); row.appendChild(b); el.appendChild(row);
+  });
+  var all=document.createElement("button"); all.textContent="Delete all";
+  all.onclick=function(){
+    Promise.all(list.map(function(t){ return rsRemove(t.key); })).then(rsRefresh,rsRefresh);
+  };
+  el.appendChild(all);
+}
+$("storeBtn").onclick=function(){
+  var el=$("storeList");
+  if(el.classList.contains("hidden")){ el.classList.remove("hidden"); rsList().then(rsDrawList,function(){}); }
+  else el.classList.add("hidden");
+};
+
+/* The first byte of every code is the stream format (2 on this page). A run of
+   codes in a different format means the sender runs another Lightwire version:
+   say so, instead of silently reading nothing. Five in a row, so one stray QR
+   code from something else in view never triggers it. */
+var otherSeen=0,otherTexts={},otherNote=null;
+function otherReset(){
+  if(otherSeen){ otherSeen=0; otherTexts={}; }
+  if(otherNote!==null){ $("camNote").textContent=otherNote; otherNote=null; }
+}
+function otherVersion(bytes,txt){
+  if(bytes.length<17||bytes[0]<1||bytes[0]>15) return;
+  /* five DIFFERENT codes: a stream changes on every swap, a sticker in view is
+     the same code on every camera frame */
+  if(otherTexts[txt]) return;
+  otherTexts[txt]=1;
+  if(++otherSeen<5) return;
+  if(otherSeen>5){ otherSeen=5; otherTexts={}; return; }
+  if(otherNote===null) otherNote=$("camNote").textContent;
+  $("camNote").textContent="These codes come from a different Lightwire version (stream format "+bytes[0]
+    +", this page reads formats 2 and 3). Open the same Lightwire file, "+$("ver").textContent+", on both machines.";
+}
 function handleFrame(txt,codeW){
   if(!txt||txt.indexOf("A1:")===0) return;
   var bytes;
   try{ bytes=LW.base45Decode(txt); }catch(e){ return; }
   var h=LW.parseHeader(bytes);
-  if(!h) return;
+  if(!h){ otherVersion(bytes,txt); return; }
+  otherReset();
   if(LW.rungOf(h.flags)){ handleCalFrame(txt,codeW,h); return; }
-  if(!dec||h.session!==recvSession){
-    recvSession=h.session; recvFlags=h.flags; recvBs=h.blockSize;
+  /* ECC bits are left out of the key: changing error correction on the
+     sender does not change the data, so it keeps the receiver's progress */
+  var key=h.session+":"+h.length+":"+h.blockSize+":"+(h.flags&(LW.FLAG_GZ|LW.FLAG_ENC));
+  if(!dec||key!==recvKey){
+    /* refuse headers no sender of ours produces: block size 0 or a huge length
+       would make the decoder try to allocate millions of blocks */
+    if(h.blockSize<16||h.blockSize>2953||h.length<1||h.length>SIZE_CAP+64*1024*1024) return;
+    if(h.flags&LW.FLAG_ENC){
+      $("camNote").textContent="This sender is using a passphrase, which this version of Lightwire no longer supports. Clear the passphrase on the sender, or send with this same version.";
+      return;
+    }
+    rsFlush();
+    recvKey=key; recvSession=h.session; recvFlags=h.flags; recvBs=h.blockSize;
     sessModules=modulesFor(txt,(h.flags>>2)&3); ppmEma=0;
     dec=LW.makeDecoder(h.session,h.length,h.blockSize);
-    readCount=0; lastPct=-1; result=null; pendingRaw=null; rateWin=[];
+    readCount=0; lastPct=-1; result=null; rateWin=[];
+    RX.u=[]; RX.d=[]; RX.pf=[]; adviceT0=0; adviceAt=0; adviceSkip=[RX.skip,RX.att]; $("rAdvice").textContent="Watching how this setup reads the codes…";
     $("progPanel").classList.remove("hidden");
     $("donePanel").classList.add("hidden");
     resetDoneUI();
-    $("rName").textContent=(h.flags&LW.FLAG_ENC)?"encrypted":"reading…";
+    $("rName").textContent="reading…";
     $("rSize").textContent=fmt(h.length);
     drawAck(); startAckClock();
+    rsBegin(key,h,dec);
   }
+  if(RS.replayDec===dec) return;   /* saved codes are being replayed; live ones come round again */
   if(codeW&&sessModules){
     var ppm=codeW/sessModules;
     ppmEma=ppmEma?ppmEma*0.8+ppm*0.2:ppm;
   }
-  if(dec.push(bytes)){
+  /* Already finished this session: ignore stragglers. In grid mode one camera
+     frame carries up to 9 codes, and every code after the one that completed the
+     file used to call finish() again, which saved the file again each time. */
+  if(dec.isDone()) return;
+  var pushed=dec.push(bytes), tNow=Date.now();
+  if(pushed){ RX.u.push([tNow,h.seed]); while(RX.u.length&&tNow-RX.u[0][0]>8000) RX.u.shift(); }
+  else { RX.d.push(tNow); while(RX.d.length&&tNow-RX.d[0]>8000) RX.d.shift(); }
+  if(pushed){
     readCount++;
+    rsLog(bytes);
     var nowMs=Date.now();
     rateWin.push(nowMs);
     while(rateWin.length&&nowMs-rateWin[0]>RATE_WINDOW_MS) rateWin.shift();
@@ -1322,13 +2029,17 @@ function handleCalFrame(txt,codeW,h){
   var st=calRuns[rung];
   if(!st||st.session!==h.session){
     st=calRuns[rung]={rung:rung,session:h.session,bs:h.blockSize,ecc:(h.flags>>2)&3,
+      c:(h.seed>>>28)&15,r:(h.seed>>>24)&15,
       modules:modulesFor(txt,(h.flags>>2)&3),t0:now,seeds:new Set(),
-      n:0,first:0,last:0,ppm:0};
+      n:0,first:0,last:0,ppm:0,cmin:Infinity,cmax:-Infinity,decSum:0,decN:0,camSum:0,camN:0};
   }
   if(st.seeds.has(h.seed)) return;   /* the same code read on two camera frames is not throughput */
   st.seeds.add(h.seed);
   if(now-st.t0<CAL_SETTLE) return;   /* code size just changed and autofocus is hunting */
   if(codeW&&st.modules){ var p=codeW/st.modules; st.ppm=st.ppm?st.ppm*0.8+p*0.2:p; }
+  var cnt=h.seed&0xFFFFFF; if(cnt<st.cmin) st.cmin=cnt; if(cnt>st.cmax) st.cmax=cnt;
+  if(RX.decMs){ st.decSum+=RX.decMs; st.decN++; }
+  var cfn=camFps(); if(cfn){ st.camSum+=cfn; st.camN++; }
   st.n++; st.last=now; if(!st.first) st.first=now;
   paintCalLive();
   if(calEndTimer) clearTimeout(calEndTimer);
@@ -1372,17 +2083,28 @@ function calReset(){
   $("rcalAckStage").classList.add("hidden");
   $("rcalTable").innerHTML="";
 }
+/* A setting's worth is how much data a swap carries times how much of it is
+   caught, times how many swaps per second this receiver can take: about half
+   its camera frame rate (each code should land on two frames), and no more
+   than half the frames it can decode per second. */
 function calScore(st){
   var span=(st.last-st.first)/1000;
   var rate=span>0.7?(st.n-1)/span:0;
-  return {rate:rate,kbs:rate*st.bs/1024,span:span,
+  var shown=st.cmax>=st.cmin?st.cmax-st.cmin+1:0;
+  var caught=shown?Math.min(1,st.n/shown):0;
+  var cam=st.camN?st.camSum/st.camN:30, decMs=st.decN?st.decSum/st.decN:0;
+  var dfps=decMs?RX.threads*1000/decMs:cam;
+  var fps=Math.max(2,Math.min(30,Math.floor(Math.min(cam,dfps)/2*0.9)));
+  var cells=Math.max(1,st.c*st.r);
+  var expect=cells*st.bs*caught*fps;
+  return {rate:rate,kbs:rate*st.bs/1024,span:span,caught:caught,fps:fps,cam:cam,dfps:dfps,expect:expect,
           partial:span<0.6*(CAL_MS-CAL_SETTLE)/1000};
 }
 function calRows(){
   var out=[];
   for(var k in calRuns) if(calRuns.hasOwnProperty(k)){
     var st=calRuns[k], sc=calScore(st);
-    out.push({st:st,sc:sc,cfg:CAL_LADDER[st.rung-1]});
+    out.push({st:st,sc:sc,cfg:st.c&&st.r?{c:st.c,r:st.r,b:st.bs}:null});
   }
   out.sort(function(a,b){return a.st.rung-b.st.rung});
   return out;
@@ -1394,23 +2116,21 @@ function paintCalLive(){
   if(now-calPaintAt<300) return;
   calPaintAt=now;
   var rows=calRows(), cur=rows.length?rows[rows.length-1]:null;
-  if(cur) $("rcalNow").textContent="Reading setting "+cur.st.rung+" of "+CAL_LADDER.length
-    +" — "+cur.st.bs+" B/code"+(cur.sc.rate?" · "+cur.sc.kbs.toFixed(1)+" KB/s":"");
+  if(cur) $("rcalNow").textContent="Reading setting "+cur.st.rung
+    +(cur.cfg?" — "+calLabel(cur.cfg):"")+(cur.sc.caught?" · "+Math.round(cur.sc.caught*100)+"% of codes caught":"");
   renderRcalTable(rows,null);
 }
 function renderRcalTable(rows,winner){
-  var h="<tr><th>#</th><th>Setting</th><th>Px/module</th><th>Codes/s</th><th>Measured</th><th>Optics</th></tr>";
+  var h="<tr><th>#</th><th>Layout</th><th>Px/module</th><th>Caught</th><th>Swaps/s it can take</th><th>Expected</th></tr>";
   for(var i=0;i<rows.length;i++){
     var r=rows[i], cfg=r.cfg, ppm=r.st.ppm;
-    /* trust the ladder only if the block size the sender actually used agrees */
-    var label=(cfg&&cfg.b===r.st.bs)?calLabel(cfg):(r.st.bs+" B");
-    var verdict=!ppm?"—":ppm>=4?"comfortable":ppm>=3?"adequate":"too dense";
+    var label=cfg?calLabel(cfg):(r.st.bs+" B");
     h+="<tr"+(winner&&winner.st.rung===r.st.rung?' class="win"':"")+">"
       +"<td class='n'>"+r.st.rung+"</td><td class='n'>"+label+"</td>"
       +"<td>"+(ppm?ppm.toFixed(1):"—")+"</td>"
-      +"<td>"+(r.sc.rate?r.sc.rate.toFixed(1):"—")+"</td>"
-      +"<td class='n'>"+(r.sc.rate?r.sc.kbs.toFixed(1)+" KB/s":"—")+"</td>"
-      +"<td>"+verdict+(r.sc.partial&&r.sc.rate?" · partial":"")+"</td></tr>";
+      +"<td>"+(r.sc.caught?Math.round(r.sc.caught*100)+"%":"—")+(r.sc.partial&&r.sc.rate?" · partial":"")+"</td>"
+      +"<td>"+(r.sc.caught?r.sc.fps:"—")+"</td>"
+      +"<td class='n'>"+(r.sc.expect?(r.sc.expect/1024).toFixed(0)+" KB/s":"—")+"</td></tr>";
   }
   $("rcalTable").innerHTML=h;
 }
@@ -1424,42 +2144,31 @@ function finishCal(){
   }
   var full=rows.filter(function(r){return !r.sc.partial});
   var pool=full.length?full:rows;
+  /* a setting that loses many codes is fragile even if its sum looks good */
+  var solid=pool.filter(function(r){return r.sc.caught>=0.6&&r.cfg});
+  if(solid.length) pool=solid;
   var win=pool[0];
-  for(var i=1;i<pool.length;i++) if(pool[i].sc.kbs>win.sc.kbs) win=pool[i];
-  var cfg=win.cfg&&win.cfg.b===win.st.bs?win.cfg:null;
-  var cells=cfg?cfg.c*cfg.r:1;
-  /* the sender only needs to swap fast enough to keep the camera fed, plus a
-     little headroom; beyond that it burns CPU rendering codes nobody reads */
-  var fps=Math.max(2,Math.min(30,Math.round(win.sc.rate/cells*1.25)));
-  var ceiling=win.sc.rate/cells>=CAL_FPS*0.9;
-  if(ceiling) fps=30;
+  for(var i=1;i<pool.length;i++) if(pool[i].sc.expect>win.sc.expect) win=pool[i];
+  var cfg=win.cfg, fps=win.sc.fps;
 
   $("rcalHead").textContent="Calibration done";
-  $("rcalNow").textContent=rows.length+" of "+CAL_LADDER.length+" settings measured.";
+  $("rcalNow").textContent=rows.length+" settings measured.";
   renderRcalTable(calRows(),win);
 
-  var msg="Best measured: <b>"+(cfg?calLabel(cfg):win.st.bs+" B/code")+"</b> at <b>"
-    +win.sc.kbs.toFixed(1)+" KB/s</b>"+(win.st.ppm?", "+win.st.ppm.toFixed(1)+" px per module":"")+".";
-  if(cfg) msg+=" Set the sender to <b>"+cfg.c+"×"+cfg.r+"</b>, <b>"+cfg.b
-    +" bytes per code</b>, <b>"+fps+" swaps per second</b>.";
-  if(ceiling) msg+=" It never stopped climbing — the sweep's own swap rate was the ceiling, not your camera, so push swaps per second higher still.";
-  if(full.length<rows.length) msg+=" Some settings were only seen in part; those are marked partial and were not ranked.";
-
-  /* One extrapolation, clearly labelled. px/module scales as
-     (pixels the cell spans) / (modules across), and the pixel span is fixed by
-     where the camera is standing -- so a denser code at the same grid is a
-     division, not another experiment. */
-  if(cfg&&win.st.ppm&&win.st.modules){
-    var cellPx=win.st.ppm*win.st.modules;
-    for(var b=2000;b>cfg.b;b-=200){
-      var m=modulesForBytes(b,win.st.ecc);
-      if(m&&cellPx/m>=3.6){
-        msg+=" Predicted, not measured: at this distance "+cfg.c+"×"+cfg.r+" should still read at "
-          +b+" B/code (~"+(cellPx/m).toFixed(1)+" px per module). Worth trying.";
-        break;
-      }
-    }
+  var msg;
+  if(cfg){
+    msg="<b>On the sending screen, set:</b><br>"
+      +"Columns <b>"+cfg.c+"</b> · Rows <b>"+cfg.r+"</b> · Bytes per code <b>"+cfg.b+"</b> · Swaps per second <b>"+fps+"</b>"
+      +(win.st.ecc?" · Error correction <b>"+["L","M","Q"][win.st.ecc]+"</b>":" · Error correction <b>L</b>")+"<br>"
+      +"Then click the codes so they fill the screen. Expected about <b>"+(win.sc.expect/1024).toFixed(0)+" KB/s</b>"
+      +" ("+Math.round(win.sc.caught*100)+"% of codes caught at "+(win.st.ppm?win.st.ppm.toFixed(1)+" camera pixels per module":"this size")+")."
+      +" Or click Apply on setting "+win.st.rung+" in the sender's table and set Swaps per second to "+fps+".";
+    var why=win.sc.dfps<win.sc.cam?"how fast this computer decodes ("+win.sc.dfps.toFixed(0)+" frames/s)":"the camera's "+win.sc.cam.toFixed(0)+" frames per second";
+    msg+=" The swap speed is limited by "+why+".";
+  } else {
+    msg="Best measured: <b>"+win.st.bs+" bytes per code</b>. Run the sweep again with this version on both machines for full settings.";
   }
+  if(full.length<rows.length) msg+=" Some settings were only seen in part; those are marked partial.";
   $("rcalVerdict").innerHTML=msg;
   $("rcalVerdict").classList.remove("hidden");
 
@@ -1472,7 +2181,7 @@ function finishCal(){
 function hex1(n){ return (n&15).toString(16).toUpperCase(); }
 function drawCalAck(rec){
   drawQR($("calAckQr"),
-    "A1:00000000:0000:0000:00:C"+hex2(rec.rung)+hex1((rec.c-1)*4+(rec.r-1))+hex4(rec.b)+hex2(rec.fps),"M");
+    "A1:00000000:0000:0000:00:C"+hex2(rec.rung)+hex1(rec.c)+hex1(rec.r)+hex4(rec.b)+hex2(rec.fps),"M");
 }
 $("rcalDismiss").onclick=function(){
   calRuns={}; calSeen=false; rcalRec=null;
@@ -1521,12 +2230,69 @@ function paint(){
     $("rPpm").textContent=shown.toFixed(1);
     $("rVerdict").textContent=shown>=4?"comfortable":shown>=3?"adequate":"too dense — closer, or fewer bytes/code";
   }
+  adviseTick();
   var pct=progressPct();
   if(pct!==lastPct){
     lastPct=pct;
     $("covPct").textContent=pct+"%";
     $("progBar").style.width=pct+"%";
   }
+}
+
+/* ---- live advice ----
+   Every code carries its sequence number, so over the last few seconds the
+   receiver can tell how many codes the sender showed (the span of numbers),
+   how many it caught, how often each was read again, how many codes a good
+   frame holds, how big a module looks and whether decoding keeps up. From that
+   it names one slider, which way, and to what value, in plain words. */
+var adviceAt=0, adviceT0=0, adviceSkip=[0,0];
+function adviseTick(){
+  var now=Date.now();
+  if(now-adviceAt<2000) return;
+  adviceAt=now;
+  if(!dec||dec.isDone()) return;
+  if(!adviceT0) adviceT0=now;
+  var W=8000, el=$("rAdvice");
+  while(RX.u.length&&now-RX.u[0][0]>W) RX.u.shift();
+  while(RX.d.length&&now-RX.d[0]>W) RX.d.shift();
+  while(RX.pf.length&&now-RX.pf[0][0]>W) RX.pf.shift();
+  var skip=RX.skip-adviceSkip[0], att=RX.att-adviceSkip[1]; adviceSkip=[RX.skip,RX.att];
+  var u=RX.u, d=RX.d;
+  if(now-adviceT0<5000){ el.textContent="Watching how this setup reads the codes…"; return; }
+  if(u.length<4){
+    el.textContent=RX.pf.length?"Hardly any codes are being read. Point the camera at the whole sending screen, then adjust its focus or move it closer.":"Watching how this setup reads the codes…";
+    return;
+  }
+  var lo=Infinity, hi=-Infinity;
+  for(var i=0;i<u.length;i++){ var sd=u[i][1]; if(sd<lo) lo=sd; if(sd>hi) hi=sd; }
+  var span=hi-lo+1, win=Math.max(1,(now-u[0][0])/1000);
+  if(span>u.length*20){ el.textContent="Watching how this setup reads the codes…"; return; }   /* the sender restarted */
+  var caught=Math.min(1,u.length/span), repeats=(u.length+d.length)/u.length;
+  var cells=0, sum=0, nf=RX.pf.length;
+  for(var j=0;j<nf;j++){ var n=RX.pf[j][1]; if(n>cells) cells=n; sum+=n; }
+  cells=Math.max(1,cells);
+  var perFrame=nf?sum/nf:0, swaps=span/win/cells;
+  var cf=camFps()||30, df=decFps()||cf, limit=Math.min(cf,df);
+  var top=Math.max(2,Math.min(30,Math.floor(limit/2*0.9)));
+  var ppm=ppmEma?+ppmEma.toFixed(1):0, msg;
+  var swapsNow=Math.max(2,Math.round(swaps));
+  function lower(to){ to=Math.max(2,Math.min(to,swapsNow-1)); return to<swapsNow?"lower Swaps per second from about "+swapsNow+" to "+to+".":"lower Bytes per code, or use fewer Columns and Rows."; }
+  if(caught>=0.95&&repeats>=2.5&&swapsNow<top){
+    var up=Math.min(top,Math.max(swapsNow+1,Math.round(swapsNow*Math.min(2,repeats/2))));
+    msg="Room to go faster: every code is caught, about "+repeats.toFixed(1)+" times each. On the sending screen, raise Swaps per second from about "+swapsNow+" to "+up+".";
+  } else if(caught<0.85&&ppm&&ppm<3){
+    var bsDown=Math.max(200,Math.floor(recvBs*0.7/100)*100);
+    msg="The codes are too small for this camera ("+ppm.toFixed(1)+" camera pixels per module; 3 or more reads well). Move the camera closer, or on the sending screen lower Bytes per code from "+recvBs+" to "+bsDown+".";
+  } else if(caught<0.85&&perFrame<cells*0.6){
+    msg="Some codes on the screen are not being read. Make sure the camera sees the whole sending screen, square on, without glare, and adjust its focus.";
+  } else if(caught<0.85&&df<cf*0.7&&att>4&&skip>att*0.3){
+    msg="This computer is decoding as fast as it can. On the sending screen, "+lower(Math.floor(df/2*0.9));
+  } else if(caught<0.85){
+    msg="Codes are changing faster than this setup can catch them (about "+Math.round(caught*100)+"% caught). On the sending screen, "+lower(Math.floor(swapsNow*caught*0.9));
+  } else {
+    msg="Settings look right for this setup: about "+Math.round(caught*100)+"% of codes caught. For the best settings, run Send test signal on the sending screen once.";
+  }
+  el.textContent=msg;
 }
 
 /* ---- how far along are we, really? ----
@@ -1549,7 +2315,10 @@ function paint(){
    counts codes that arrived and were useful -- dropping 30% of frames changes
    how LONG it takes, not how many are needed. That is what makes this
    estimable at all. */
-var NEED=[[200,1.45],[500,1.20],[1000,1.09],[2500,1.08],[5000,1.06],[10000,1.04],
+/* Up to K=3000 the decoder's elimination step finishes close to K (30-run means
+   with tests like tests/overhead.js): K=200 1.04, 500 1.024, 1000 1.017,
+   2000 1.018, 3000 1.017 (GE_MAX 3000). Above that it is plain peeling, as before. */
+var NEED=[[200,1.05],[500,1.03],[1000,1.02],[2000,1.02],[3000,1.02],[3001,1.06],[5000,1.06],[10000,1.04],
           [20000,1.030],[40000,1.026],[80000,1.033],[160000,1.048],[320000,1.050],[500000,1.048]];
 function codesNeeded(K){
   if(K<=NEED[0][0]) return Math.ceil(K*NEED[0][1]);
@@ -1570,6 +2339,8 @@ function progressPct(){
 }
 
 function hex4(n){ return ("0000"+n.toString(16).toUpperCase()).slice(-4); }
+/* at least 4 digits, never truncated: K passes 65,535 at about 39 MB */
+function hexN(n){ var h=n.toString(16).toUpperCase(); return h.length<4?("0000"+h).slice(-4):h; }
 function hex2(n){ return ("00"+Math.min(255,Math.round(n)).toString(16).toUpperCase()).slice(-2); }
 /* The solved/K pair stays exactly as it was, because the sender's auto-stop
    must fire on real completion and nothing else. The estimate rides alongside
@@ -1578,7 +2349,7 @@ function drawAck(){
   if(!dec) return;
   drawQR($("ackQr"),
     "A1:"+("00000000"+recvSession.toString(16).toUpperCase()).slice(-8)
-    +":"+hex4(dec.solvedCount)+":"+hex4(dec.K)+":"+hex2(rateNow())
+    +":"+hexN(dec.solvedCount)+":"+hexN(dec.K)+":"+hex2(rateNow())
     +":P"+hex2(progressPct()),"M");
 }
 /* Redrawn on a timer rather than from the decode path: building a QR costs
@@ -1592,12 +2363,9 @@ function startAckClock(){
 function stopAckClock(){ if(ackClock){ clearInterval(ackClock); ackClock=null; } }
 
 function resetDoneUI(){
-  $("unlockRow").classList.add("hidden");
-  $("unlockMsg").classList.add("hidden");
   $("save").classList.remove("hidden");
   $("save").textContent="Save file";
   $("doneHash").textContent="";
-  $("rpass").value="";
   $("donePanel").classList.remove("done","fail");
   document.title=BASE_TITLE;
 }
@@ -1616,74 +2384,142 @@ function announceDone(tab){
 }
 
 function finish(){
+  /* stop logging; the saved codes are deleted only once the final check has
+     run, so a crash during a long check can still resume */
+  if(RS.key===recvKey){ RS.doneKey=recvKey; RS.key=null; RS.buf=[]; RS.bufB=0; }
   scanning=false; camBusy=false;
   stopAckClock(); drawAck();
   releaseAwake("r");
+  $("rAdvice").textContent="";
   closeCamera(cam);
   $("startCam").classList.remove("hidden"); $("stopCam").classList.add("hidden");
   $("zoomKnob").classList.add("hidden");
   $("focusKnob").classList.add("hidden");
-  pendingRaw=dec.assemble();
-  if(recvFlags&LW.FLAG_ENC){
-    resetDoneUI();
-    $("donePanel").classList.remove("hidden"); $("donePanel").classList.add("done");
-    $("doneTitle").textContent="Received — locked";
-    $("doneMsg").textContent="All "+dec.K+" blocks are in from "+readCount+" codes. Enter the passphrase to unlock and verify.";
-    announceDone("Locked");
-    $("unlockRow").classList.remove("hidden");
-    $("save").classList.add("hidden");
-    $("rpass").focus();
-  } else {
-    openPipeline(pendingRaw,recvFlags,null);
-  }
+  $("camSel").classList.add("hidden");
+  buildResult(dec);
 }
 
-function openPipeline(payload,flags,pass){
-  var work=Promise.resolve(payload);
-  if(flags&LW.FLAG_ENC){
-    if(!LW.subtleOK()){ fail("This stream is encrypted, and the browser only enables crypto on https or http://localhost — reopen this page from localhost and receive again."); return; }
-    work=work.then(function(b){ return LW.decryptBytes(pass,b); });
-  }
-  work=work.then(function(b){
-    if(!(flags&LW.FLAG_GZ)) return b;
-    return LW.gunzipBytes(b).then(function(g){
-      if(!g) throw {noGz:true};
-      return g;
-    });
-  });
-  work.then(function(buf){
-    var out;
-    try{ out=LW.openContainer(buf); }
-    catch(e){ fail("The blocks all arrived but the file header would not parse. Start the sender again from the beginning."); return; }
-    if(!out.ok){ fail("Every block arrived, but the checksum does not match. Send it again."); return; }
-    result=out;
-    resetDoneUI();
-    $("donePanel").classList.remove("hidden"); $("donePanel").classList.add("done");
-    $("doneTitle").textContent="Complete — checksum verified";
-    $("doneMsg").textContent=out.meta.n+" · "+fmt(out.meta.s)+" · recovered from "+readCount+" codes.";
-    announceDone("Complete");
-    /* Save it without being asked. After an hour of streaming, requiring one
-       more click to keep the file is a way to lose it -- close the tab and the
-       whole transfer is gone. The button stays as a fallback, because a browser
-       may refuse a download it did not see a click for. */
-    $("save").textContent="Save again";
-    saveResult();
-    $("rName").textContent=out.meta.n.length>18?out.meta.n.slice(0,16)+"…":out.meta.n;
-    LW.sha256Hex(out.data).then(function(h){
-      if(h&&result===out) $("doneHash").textContent="Fingerprint "+fp(h)+" — should match the sender's.";
-    }).catch(function(){});
-  }).catch(function(e){
-    if(e&&e.noGz){ fail("This stream is gzip-compressed and this browser can't decompress it. Turn compression off on the sender and send again."); return; }
-    if(flags&LW.FLAG_ENC){
-      $("unlockMsg").textContent="That passphrase didn't unlock it — check it and try again.";
-      $("unlockMsg").classList.remove("hidden");
-      return;
+/* Turns the received container into the saved file without a second full
+   copy in the page: the header is parsed from the first bytes, the CRC runs as
+   the data streams past, and the data is packed into 8 MB Blobs, which the
+   browser keeps outside the page's memory. Measured on a 200 MB transfer, the
+   receiver's peak fell from about 2.3x (4.2x counting garbage) to 1.3x the file. */
+var SINK_GROUP=8<<20, SINK_YIELD=2<<20;   /* the SHA-256 runs ~120 MB/s: 2 MB is ~17 ms */
+function makeSink(){
+  var head=[],headN=0,ml=-1,meta=null,crc=0xFFFFFFFF,sha=LW.sha256Init(),size=0,cur=[],curB=0,groups=[];
+  /* bundles: a CRC per file as the data streams past, for the zip headers */
+  var files=null,fi=0,fRem=0,fc=0xFFFFFFFF,fcrcs=[],fBad=false;
+  function nextFiles(){ while(files&&fi<files.length&&fRem===0){ fcrcs.push((fc^0xFFFFFFFF)>>>0); fi++; fc=0xFFFFFFFF; fRem=fi<files.length?files[fi][1]:0; } }
+  function flush(){ if(cur.length){ groups.push(new Blob(cur)); cur=[]; curB=0; } }
+  return {
+    push:function(v){
+      while(!meta&&v.length){
+        var want=ml<0?4:4+ml, take=Math.min(want-headN,v.length);
+        head.push(v.slice(0,take)); headN+=take; v=v.subarray(take);
+        if(headN===want){
+          var hb=new Uint8Array(headN),o=0; head.forEach(function(x){hb.set(x,o);o+=x.length;});
+          if(ml<0){ ml=((hb[0]<<24)|(hb[1]<<16)|(hb[2]<<8)|hb[3])>>>0; if(ml<2||ml>(1<<20)) throw new Error("bad header"); }
+          else {
+            meta=JSON.parse(new TextDecoder().decode(hb.subarray(4)));
+            if(meta.f!==undefined){
+              if(!Array.isArray(meta.f)||!meta.f.every(function(x){ return Array.isArray(x)&&typeof x[0]==="string"&&x[1]>=0&&x[1]===Math.floor(x[1]); })) throw new Error("bad header");
+              files=meta.f; fRem=files.length?files[0][1]:0; nextFiles();
+            }
+          }
+        }
+      }
+      if(meta&&v.length){
+        crc=LW.crc32Update(crc,v); LW.sha256Update(sha,v); size+=v.length;
+        if(files){
+          for(var o=0;o<v.length;){
+            if(fi>=files.length){ fBad=true; break; }
+            var take=Math.min(fRem,v.length-o);
+            fc=LW.crc32Update(fc,v.subarray(o,o+take)); fRem-=take; o+=take; nextFiles();
+          }
+        }
+        cur.push(v); curB+=v.length; if(curB>=SINK_GROUP) flush();
+      }
+    },
+    finish:function(){
+      if(!meta) throw new Error("bad header");
+      flush();
+      var h=LW.sha256Final(sha);
+      var filesOk=!files||(!fBad&&fi===files.length);
+      return {meta:meta,size:size,sha:h,crcs:fcrcs,ok:filesOk&&size===meta.s&&((crc^0xFFFFFFFF)>>>0)===meta.c,
+        shaOk:meta.h?h===meta.h:null,
+        blob:new Blob(groups,{type:meta.t||"application/octet-stream"})};
     }
-    fail("The blocks arrived but would not open. Start the sender again from the beginning.");
-  });
+  };
 }
-$("unlock").onclick=function(){ if(pendingRaw) openPipeline(pendingRaw,recvFlags,$("rpass").value); };
-$("rpass").onkeydown=function(e){ if(e.key==="Enter") $("unlock").click(); };
+function showChecking(pct){
+  $("doneTitle").textContent="Checking the file…";
+  $("doneMsg").textContent="All blocks are in. Verifying the checksum and fingerprint"+(pct!=null?" · "+pct+"%":"")+".";
+}
+async function buildResult(my){
+  var flags=recvFlags, K=my.K, since=0, n=0;
+  resetDoneUI();
+  $("donePanel").classList.remove("hidden","fail","done");
+  $("save").classList.add("hidden");
+  showChecking(0);
+  var out;
+  try{
+    var sink=makeSink();
+    if(flags&LW.FLAG_GZ){
+      if(typeof DecompressionStream==="undefined"){ my.release(); rsDone(); fail("This stream is gzip-compressed and this browser can't decompress it. Turn compression off on the sender and send again."); return; }
+      /* pack the compressed blocks into Blobs, free the decoder, then inflate
+         from the Blob: the inflated file never sits in the page whole */
+      var g=[],cur=[],curB=0;
+      for(var i=0;i<K;i++){
+        var v=my.partAt(i); cur.push(v); curB+=v.length;
+        if(curB>=SINK_GROUP){ g.push(new Blob(cur)); cur=[]; curB=0; await LW.yieldTask(); if(dec!==my) return; }
+      }
+      if(cur.length) g.push(new Blob(cur));
+      my.release();
+      var rd=new Blob(g).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+      for(;;){
+        var x=await rd.read(); if(x.done) break;
+        sink.push(x.value); since+=x.value.length; n+=x.value.length;
+        if(n>SIZE_CAP+(1<<20)) throw new Error("it inflates past Lightwire's size limit");
+        if(since>=SINK_YIELD){ since=0; showChecking(null); await LW.yieldTask(); if(dec!==my) return; }
+      }
+    } else {
+      for(var j=0;j<K;j++){
+        var w=my.partAt(j); sink.push(w); since+=w.length;
+        if(since>=SINK_YIELD){ since=0; showChecking(Math.floor(j*100/K)); await LW.yieldTask(); if(dec!==my) return; }
+      }
+    }
+    out=sink.finish();
+    my.release();
+  }catch(e){
+    try{ my.release(); }catch(e2){}
+    if(dec!==my) return;
+    rsDone();
+    fail(e&&e.message==="bad header"
+      ?"The blocks all arrived but the file header would not parse. Start the sender again from the beginning."
+      :"The blocks arrived but would not open"+(e&&e.message?" ("+e.message+")":"")+". Start the sender again from the beginning.");
+    return;
+  }
+  if(dec!==my) return;
+  rsDone();
+  if(!out.ok){ fail("Every block arrived, but the checksum does not match. Send it again."); return; }
+  if(out.shaOk===false){ fail("The checksum passed, but the file's fingerprint does not match the sender's. It was not saved. Send it again."); return; }
+  result={meta:out.meta,blob:out.blob,crcs:out.crcs,zip:null};
+  resetDoneUI();
+  $("donePanel").classList.remove("hidden"); $("donePanel").classList.add("done");
+  $("doneTitle").textContent="Complete — checksum verified";
+  $("doneMsg").textContent=(out.meta.f?out.meta.f.length+" files in "+out.meta.n:out.meta.n)+" · "+fmt(out.meta.s)+" · recovered from "+readCount+" codes.";
+  announceDone("Complete");
+  /* Save it without being asked. After an hour of streaming, requiring one
+     more click to keep the file is a way to lose it -- close the tab and the
+     whole transfer is gone. The button stays as a fallback, because a browser
+     may refuse a download it did not see a click for. */
+  $("save").textContent="Save again";
+  saveOut();
+  $("rName").textContent=out.meta.n.length>18?out.meta.n.slice(0,16)+"…":out.meta.n;
+  $("doneHash").textContent=out.shaOk
+    ?"Fingerprint "+fp(out.sha)+" — matches the sender's ✓"
+    :"Fingerprint "+fp(out.sha)+" — compare it with the sender's.";
+}
 
 function fail(msg){
   resetDoneUI();
@@ -1692,25 +2528,190 @@ function fail(msg){
   $("doneMsg").textContent=msg;
   announceDone("Failed");
   $("save").classList.add("hidden");
-  $("unlockRow").classList.add("hidden");
+}
+/* ---------- save into a chosen folder (Chrome and Edge) ----------
+   The folder is picked once, with a click, before or during a transfer;
+   finished files are written straight into it. Its handle is kept in
+   IndexedDB so the next visit only needs one click to allow it again
+   (browsers require a click for that). Anything that goes wrong falls back
+   to the ordinary download. */
+var dirHandle=null, dirStored=null;
+var dirOK=typeof window.showDirectoryPicker==="function";
+function kvDb(){
+  return new Promise(function(res,rej){
+    var r=indexedDB.open("lightwire-kv",1);
+    r.onupgradeneeded=function(){ r.result.createObjectStore("kv"); };
+    r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); };
+  });
+}
+function kvSet(k,v){ return kvDb().then(function(db){ return new Promise(function(res,rej){
+  var tx=db.transaction("kv","readwrite"); tx.objectStore("kv").put(v,k); tx.oncomplete=function(){db.close();res();}; tx.onerror=function(){db.close();rej(tx.error);}; }); }); }
+function kvGet(k){ return kvDb().then(function(db){ return new Promise(function(res,rej){
+  var r=db.transaction("kv").objectStore("kv").get(k); r.onsuccess=function(){db.close();res(r.result);}; r.onerror=function(){db.close();rej(r.error);}; }); }); }
+/* Chrome names the top folder of a drive "\" */
+function dirLabel(h){ var n=h&&h.name; return (!n||n==="\\"||n==="/")?"the top folder of the chosen drive":"“"+n+"”"; }
+function showDir(){
+  if(dirHandle){
+    $("dirNote").textContent="Received files are saved into "+dirLabel(dirHandle)+".";
+    $("pickDir").textContent="Change folder…"; $("reuseDir").classList.add("hidden");
+  } else {
+    $("dirNote").textContent="Received files go to your Downloads folder.";
+    $("pickDir").textContent="Save into a folder…";
+    if(dirStored){ $("reuseDir").textContent="Use "+dirLabel(dirStored)+" again"; $("reuseDir").classList.remove("hidden"); }
+  }
+}
+function initDir(){
+  if(!dirOK) return;
+  $("dirRow").classList.remove("hidden");
+  kvGet("dir").then(function(h){ if(h&&!dirHandle){ dirStored=h; showDir(); } }).catch(function(){});
+}
+$("pickDir").onclick=function(){
+  window.showDirectoryPicker({id:"lightwire",mode:"readwrite"}).then(function(h){
+    dirHandle=h; dirStored=h; showDir();
+    kvSet("dir",h).catch(function(){});
+  }).catch(function(){});
+};
+$("reuseDir").onclick=function(){
+  if(!dirStored) return;
+  dirStored.requestPermission({mode:"readwrite"}).then(function(st){
+    if(st==="granted"){ dirHandle=dirStored; showDir(); }
+  }).catch(function(){});
+};
+/* a name the file system will take: no folders climbing out, no characters
+   Windows refuses */
+function safePart(x){
+  x=String(x).replace(/[<>:"|?*\u0000-\u001f]/g,"_").replace(/[. ]+$/,"");
+  return (x===""||x==="."||x==="..")?"_":x;
+}
+async function freeName(dir,name){
+  var dot=name.lastIndexOf("."), stem=dot>0?name.slice(0,dot):name, ext=dot>0?name.slice(dot):"";
+  for(var i=0;i<1000;i++){
+    var n=i?stem+" ("+i+")"+ext:name;
+    try{ await dir.getFileHandle(n); }catch(e){ if(e&&e.name==="NotFoundError") return n; if(!(e&&e.name==="TypeMismatchError")) throw e; }
+  }
+  throw new Error("too many files called "+name);
+}
+/* writes blob to dir/path (path may hold sub-folders, for bundles); returns
+   the name actually used */
+async function writeToFolder(dir,path,blob){
+  var parts=String(path).split(/[\/\\]+/).filter(function(x){return x!==""&&x!=="."&&x!=="..";}).map(safePart);
+  if(!parts.length) parts=["received.bin"];
+  var d=dir;
+  async function alt(nm,fn){   /* Chrome refuses CON, NUL, *.url, *.lnk and the like with a TypeError */
+    var c=[nm,"_"+nm,"_"+nm+"_"],err;
+    for(var a=0;a<c.length;a++){ try{ return await fn(c[a]); }catch(e){ err=e; if(!(e instanceof TypeError)) throw e; } }
+    throw err;
+  }
+  for(var i=0;i<parts.length-1;i++) d=await alt(parts[i],function(x){ return d.getDirectoryHandle(x,{create:true}); });
+  var n, fh=await alt(parts[parts.length-1],async function(x){ n=await freeName(d,x); return d.getFileHandle(n,{create:true}); });
+  var w=await fh.createWritable();
+  try{ await w.write(blob); await w.close(); }
+  catch(e){ try{ await w.abort(); }catch(e2){} throw e; }
+  parts[parts.length-1]=n;
+  return parts.join("/");
+}
+async function folderReady(){
+  if(!dirHandle) return false;
+  try{ return (await dirHandle.queryPermission({mode:"readwrite"}))==="granted"; }catch(e){ return false; }
+}
+/* a bundle written into the folder, file by file, sub-folders kept */
+async function bundleToFolder(r){
+  var off=0, n=0;
+  for(var i=0;i<r.meta.f.length;i++){
+    var e=r.meta.f[i];
+    try{ await writeToFolder(dirHandle,e[0],r.blob.slice(off,off+e[1])); n++; }
+    catch(err){ if(!n&&!i) throw err; r.missed=(r.missed||[]); r.missed.push(e[0]); }
+    off+=e[1];
+  }
+  return n;
+}
+/* ---- a store-only zip, built from slices of the received data: no copy ----
+   Up to 5,000 files and well under 4 GB, so no zip64. Names are UTF-8. */
+function zipName(p){
+  var parts=String(p).split(/[\/\\]+/).filter(function(x){return x!==""&&x!=="."&&x!=="..";}).map(safePart);
+  return parts.length?parts.join("/"):"file";
+}
+function makeZip(r){
+  if(r.zip) return r.zip;
+  var enc=new TextEncoder(), parts=[], central=[], off=0, data=0;
+  var d=new Date(), dosT=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),
+      dosD=((Math.max(1980,d.getFullYear())-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  function hdr(len){ var b=new Uint8Array(len); return {b:b,v:new DataView(b.buffer)}; }
+  r.meta.f.forEach(function(e,i){
+    var nm=enc.encode(zipName(e[0])), size=e[1], crc=r.crcs[i]>>>0;
+    var L=hdr(30); L.v.setUint32(0,0x04034b50,true); L.v.setUint16(4,20,true); L.v.setUint16(6,0x0800,true);
+    L.v.setUint16(8,0,true); L.v.setUint16(10,dosT,true); L.v.setUint16(12,dosD,true); L.v.setUint32(14,crc,true);
+    L.v.setUint32(18,size,true); L.v.setUint32(22,size,true); L.v.setUint16(26,nm.length,true); L.v.setUint16(28,0,true);
+    var C=hdr(46); C.v.setUint32(0,0x02014b50,true); C.v.setUint16(4,20,true); C.v.setUint16(6,20,true); C.v.setUint16(8,0x0800,true);
+    C.v.setUint16(10,0,true); C.v.setUint16(12,dosT,true); C.v.setUint16(14,dosD,true); C.v.setUint32(16,crc,true);
+    C.v.setUint32(20,size,true); C.v.setUint32(24,size,true); C.v.setUint16(28,nm.length,true); C.v.setUint32(42,off,true);
+    parts.push(L.b,nm,r.blob.slice(data,data+size));
+    central.push(C.b,nm);
+    off+=30+nm.length+size; data+=size;
+  });
+  var cdSize=0; central.forEach(function(x){ cdSize+=x.length; });
+  var E=hdr(22); E.v.setUint32(0,0x06054b50,true); E.v.setUint16(8,r.meta.f.length,true); E.v.setUint16(10,r.meta.f.length,true);
+  E.v.setUint32(12,cdSize,true); E.v.setUint32(16,off,true);
+  r.zip=new Blob(parts.concat(central,[E.b]),{type:"application/zip"});
+  return r.zip;
+}
+/* the automatic save at the end of a transfer */
+async function saveOut(){
+  if(!result) return;
+  var mine=result;
+  if(mine.meta.f&&await folderReady()){
+    try{
+      var n=await bundleToFolder(mine);
+      if(result!==mine) return;
+      $("doneMsg").textContent+=" Saved "+n+" files into "+dirLabel(dirHandle)+".";
+      $("save").textContent="Download as zip";
+      if(mine.missed&&mine.missed.length){
+        $("doneMsg").textContent+=" "+mine.missed.length+" could not be written there ("+mine.missed.slice(0,3).join(", ")+(mine.missed.length>3?", …":"")+"), so the whole set was also downloaded as a zip.";
+        saveResult();
+      }
+      return;
+    }catch(e){
+      if(result!==mine) return;
+      $("doneMsg").textContent+=" Could not write into "+dirLabel(dirHandle)+" ("+(e&&e.message||e)+"), so a zip was downloaded instead.";
+    }
+    saveResult(); return;
+  }
+  if(await folderReady()){
+    try{
+      var used=await writeToFolder(dirHandle,mine.meta.n,mine.blob);
+      if(result!==mine) return;
+      $("doneMsg").textContent+=" Saved into "+dirLabel(dirHandle)+" as "+used+".";
+      $("save").textContent="Download a copy";
+      return;
+    }catch(e){
+      if(result!==mine) return;
+      $("doneMsg").textContent+=" Could not write into "+dirLabel(dirHandle)+" ("+(e&&e.message||e)+"), so it was downloaded instead.";
+    }
+  } else if(dirHandle){
+    $("doneMsg").textContent+=" The folder is no longer allowed, so it was downloaded instead.";
+  }
+  saveResult();
 }
 function saveResult(){
   if(!result) return;
-  var blob=new Blob([result.data],{type:result.meta.t||"application/octet-stream"});
   var a=document.createElement("a");
-  a.href=URL.createObjectURL(blob); a.download=result.meta.n;
+  a.href=URL.createObjectURL(result.meta.f?makeZip(result):result.blob); a.download=result.meta.n;
   document.body.appendChild(a); a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},2000);
 }
 $("save").onclick=saveResult;
 $("again").onclick=function(){
-  dec=null; recvSession=0; recvFlags=0; result=null; pendingRaw=null; readCount=0; rateWin=[];
+  if(dec){ try{ dec.release(); }catch(e){} }
+  dec=null; recvSession=0; recvFlags=0; result=null; readCount=0; rateWin=[];
   resetDoneUI();
   $("donePanel").classList.add("hidden");
   $("progPanel").classList.add("hidden");
   $("startCam").click();
 };
 
+initDir();
+if(RS.ok) rsList().then(function(l){ return Promise.all(l.filter(function(t){ return !t.chunks||Date.now()-t.updated>30*86400000; }).map(function(t){ return rsRemove(t.key); })); }).then(rsRefresh,rsRefresh);
+else rsRefresh();
 setRole("send");
 })();
 </script>
