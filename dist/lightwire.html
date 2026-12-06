@@ -129,7 +129,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.2</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.3</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -2933,9 +2933,17 @@ function makeDecoder(session, length, blockSize) {
     else { var A8 = slabs[kd], B8 = slabs[ks], od8 = (d % SB) * bs, os8 = (s % SB) * bs;
       for (i = 0; i < bs; i++) A8[od8 + i] ^= B8[os8 + i]; }
   }
-  function I32(n) { return { a: new Int32Array(n), n: 0 }; }
+  /* Bookkeeping lists live in fixed 256 KB pages, never in one growing array.
+     They used to grow by copying into an array 1.5x the size; at K=165,000 that
+     asked for one 6 MB block at 42% of the codes and 9 MB at 56% -- exactly where
+     a Windows/Edge receiver that could no longer get 8 MB blocks froze. Pages
+     keep every request at 256 KB however large the file. */
+  var PG = 16, PM = 65535;
+  function I32(n) { return { p: [], n: 0 }; }
+  function G(g, i) { return g.p[i >>> PG][i & PM]; }
+  function S(g, i, v) { g.p[i >>> PG][i & PM] = v; }
   /* grows by 1.5x, not 2x: less slack on arrays that reach millions of entries */
-  function put(g, v) { if (g.n === g.a.length) { var x = new Int32Array(Math.max(16, Math.floor(g.a.length * 1.5))); x.set(g.a); g.a = x; } g.a[g.n] = v; return g.n++; }
+  function put(g, v) { var k = g.n >>> PG; if (k === g.p.length) g.p.push(new Int32Array(PM + 1)); g.p[k][g.n & PM] = v; return g.n++; }
 
   var slotOf = new Int32Array(K).fill(-1);
   var done = new Uint8Array(K);
@@ -2954,19 +2962,19 @@ function makeDecoder(session, length, blockSize) {
     if (done[i]) { freeSlots.push(s); return; }
     done[i] = 1; slotOf[i] = s; solvedCount++;
     var e = head[i]; head[i] = -1;
-    for (; e >= 0; e = incN.a[e]) {
-      var b = incB.a[e], ps = pSlot.a[b];
+    for (; e >= 0; e = G(incN, e)) {
+      var b = G(incB, e), ps = G(pSlot, b);
       if (ps < 0) continue;
       xorSlot(ps, s);
-      var dg = --pDeg.a[b];
-      var rest = (pXor.a[b] ^= i);
+      var dg = G(pDeg, b) - 1; S(pDeg, b, dg);
+      var rest = G(pXor, b) ^ i; S(pXor, b, rest);
       if (dg === 1) {
         /* rest is the one index this mix has not been reduced by yet; if that
            block is already solved (we are inside its own cascade), the mix is
            redundant */
-        pSlot.a[b] = -1;
+        S(pSlot, b, -1);
         if (!done[rest]) solve(rest, ps); else freeSlots.push(ps);
-      } else if (dg <= 0) { pSlot.a[b] = -1; freeSlots.push(ps); }
+      } else if (dg <= 0) { S(pSlot, b, -1); freeSlots.push(ps); }
     }
   }
 
@@ -2987,7 +2995,7 @@ function makeDecoder(session, length, blockSize) {
   }
   function tryEliminate() {
     var live = [];
-    for (var pb = 0; pb < pSlot.n; pb++) if (pSlot.a[pb] >= 0) live.push(pb);
+    for (var pb = 0; pb < pSlot.n; pb++) if (G(pSlot, pb) >= 0) live.push(pb);
     var u = K - solvedCount;
     if (u === 0 || u > GE_MAX || live.length < u) return false;
     var cols = [], colOf = new Int32Array(K).fill(-1);
@@ -2996,8 +3004,8 @@ function makeDecoder(session, length, blockSize) {
     var bits = new Array(m), data = new Array(m);
     for (var r = 0; r < m; r++) {
       var bv = new Uint32Array(W), b0 = live[r];
-      for (var t = pStart.a[b0]; t < pEnd.a[b0]; t++) { var ix = ids.a[t]; if (!done[ix]) { var c0 = colOf[ix]; bv[c0 >> 5] |= 1 << (c0 & 31); } }
-      bits[r] = bv; data[r] = new Uint8Array(view(pSlot.a[b0]));
+      for (var t = G(pStart, b0), tEnd = G(pEnd, b0); t < tEnd; t++) { var ix = G(ids, t); if (!done[ix]) { var c0 = colOf[ix]; bv[c0 >> 5] |= 1 << (c0 & 31); } }
+      bits[r] = bv; data[r] = new Uint8Array(view(G(pSlot, b0)));
     }
     var piv = new Int32Array(u);
     for (var c = 0, row = 0; c < u; c++, row++) {
@@ -3020,7 +3028,7 @@ function makeDecoder(session, length, blockSize) {
       var sl = allocSlot(); view(sl).set(data[piv[c3]]);
       done[cols[c3]] = 1; slotOf[cols[c3]] = sl; solvedCount++;
     }
-    for (var z = 0; z < live.length; z++) { freeSlots.push(pSlot.a[live[z]]); pSlot.a[live[z]] = -1; }
+    for (var z = 0; z < live.length; z++) { freeSlots.push(G(pSlot, live[z])); S(pSlot, live[z], -1); }
     head.fill(-1);
     return true;
   }
