@@ -623,9 +623,471 @@ async function sha256Hex(b) {
 }
 
 
+/* ================= capture-card pixel frames =================
+   For an HDMI capture card the QR layer is replaced by a grid of grey cells,
+   read straight from the luma plane. Everything above it -- the container,
+   the LT fountain code, CRC-32, SHA-256, resume -- is unchanged: each band of
+   a frame carries one ordinary LT packet, byte for byte what a QR code holds.
+
+   Frame (W x H device pixels, luma only; the capture path halves colour, so
+   colour carries nothing):
+   - four corner markers, 48 px, inset 8 px: a black square inside a white
+     ring inside a black ring. The receiver finds each by correlation, then
+     measures its edges to a fraction of a pixel; the four offsets give an
+     offset field, so a small shift or scale is absorbed.
+   - a header strip along the top: 21 bytes as 1-bit blocks (magic, version,
+     frame size, cell size, bits per cell, parity, bands, mode, rung, frame
+     number, CRC-32).
+   - in test frames, a 16-step grey ramp along the bottom.
+   - the data area: horizontal bands. Each band starts and ends with pilot
+     patches of every grey level, so the receiver measures that band's own
+     levels (limited range, sharpening, gradients across the screen). The
+     other cells carry 1 or 2 bits each, Gray-coded.
+   Band payload: [frame 4][band 2][len 2][one LT packet][CRC-32 4], padded,
+   cut into Reed-Solomon (255, 255-nsym) codewords, interleaved byte by byte
+   so damage along a row spreads over every codeword, then scrambled so no
+   band is a flat run. A damaged band is one lost fountain symbol and nothing
+   more: there is deliberately no whole-frame check, because at a million
+   cells a frame a handful of wrong cells would fail every frame.
+   See docs/CAPTURE.md. */
+var PX = (function () {
+  var EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+  (function () {
+    var x = 1;
+    for (var i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; }
+    for (i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  })();
+  function gmul(a, b) { return (a && b) ? EXP[LOG[a] + LOG[b]] : 0; }
+  function ginv(a) { return EXP[255 - LOG[a]]; }
+
+  /* ---- Reed-Solomon over GF(256), first consecutive root alpha^0 ---- */
+  var GENS = {};
+  function genPoly(nsym) {               /* highest degree first, g[0] = 1 */
+    if (GENS[nsym]) return GENS[nsym];
+    var g = [1];
+    for (var i = 0; i < nsym; i++) {
+      var ng = new Array(g.length + 1).fill(0);
+      for (var j = 0; j < g.length; j++) { ng[j] ^= g[j]; ng[j + 1] ^= gmul(g[j], EXP[i]); }
+      g = ng;
+    }
+    return (GENS[nsym] = Uint8Array.from(g));
+  }
+  /* Systematic encode: parity of buf[off..off+k) written to buf[off+k..off+k+nsym). */
+  function rsEncode(buf, off, k, nsym) {
+    var g = genPoly(nsym), rem = new Uint8Array(nsym);
+    for (var i = 0; i < k; i++) {
+      var f = buf[off + i] ^ rem[0];
+      for (var j = 0; j < nsym - 1; j++) rem[j] = rem[j + 1] ^ (f ? gmul(g[j + 1], f) : 0);
+      rem[nsym - 1] = f ? gmul(g[nsym], f) : 0;
+    }
+    buf.set(rem, off + k);
+  }
+  /* Decode one codeword of n bytes in place (errors only). Returns the number
+     of bytes corrected, or -1 if it cannot be corrected. */
+  var SYN = new Uint8Array(64);
+  function rsDecode(buf, off, n, nsym) {
+    var S = SYN, any = 0, i, j;
+    for (i = 0; i < nsym; i++) {
+      var y = 0, a = i;                   /* evaluate at alpha^i, Horner */
+      if (a === 0) { for (j = 0; j < n; j++) y ^= buf[off + j]; }
+      else for (j = 0; j < n; j++) y = (y ? EXP[LOG[y] + a] : 0) ^ buf[off + j];
+      S[i] = y; any |= y;
+    }
+    if (!any) return 0;
+    /* Berlekamp-Massey, lowest degree first */
+    var C = [1], B = [1], L = 0, m = 1, bb = 1;
+    for (var r = 0; r < nsym; r++) {
+      var d = S[r];
+      for (i = 1; i <= L; i++) if (C[i] && S[r - i]) d ^= gmul(C[i], S[r - i]);
+      if (d === 0) { m++; continue; }
+      var coef = gmul(d, ginv(bb));
+      var T = C.slice();
+      while (C.length < B.length + m) C.push(0);
+      for (i = 0; i < B.length; i++) if (B[i]) C[i + m] ^= gmul(coef, B[i]);
+      if (2 * L <= r) { L = r + 1 - L; B = T; bb = d; m = 1; } else m++;
+    }
+    while (C.length > 1 && C[C.length - 1] === 0) C.pop();
+    if (C.length - 1 !== L || 2 * L > nsym) return -1;
+    /* Chien search: position p has power e = n-1-p; root at alpha^-e */
+    var pos = [], X = [];
+    for (var p = 0; p < n; p++) {
+      var e = n - 1 - p, inv = (255 - e) % 255, v = 0;
+      for (i = C.length - 1; i >= 0; i--) v = (v ? EXP[LOG[v] + inv] : 0) ^ C[i];
+      if (v === 0) { pos.push(p); X.push(e); }
+    }
+    if (pos.length !== L) return -1;
+    /* Omega = S(x) C(x) mod x^nsym; Forney (first root alpha^0): e = X * Omega(1/X) / C'(1/X) */
+    var Om = new Uint8Array(nsym);
+    for (i = 0; i < C.length; i++) if (C[i]) for (j = 0; i + j < nsym; j++) if (S[j]) Om[i + j] ^= gmul(C[i], S[j]);
+    for (var t = 0; t < pos.length; t++) {
+      var xi = X[t], xinv = (255 - xi) % 255;
+      var om = 0;
+      for (i = nsym - 1; i >= 0; i--) om = (om ? EXP[LOG[om] + xinv] : 0) ^ Om[i];
+      var dp = 0;                          /* formal derivative: odd terms */
+      for (i = 1; i < C.length; i += 2) if (C[i]) dp ^= EXP[(LOG[C[i]] + xinv * (i - 1)) % 255];
+      if (!dp) return -1;
+      var mag = om ? EXP[(LOG[om] + xi + 255 - LOG[dp]) % 255] : 0;
+      buf[off + pos[t]] ^= mag;
+    }
+    /* confirm */
+    for (i = 0; i < nsym; i++) {
+      var y2 = 0;
+      if (i === 0) { for (j = 0; j < n; j++) y2 ^= buf[off + j]; }
+      else for (j = 0; j < n; j++) y2 = (y2 ? EXP[LOG[y2] + i] : 0) ^ buf[off + j];
+      if (y2) return -1;
+    }
+    return pos.length;
+  }
+
+  /* ---- frame geometry ---- */
+  var HDR_LEN = 21, MARK = 48, INSET = 8, STRIP = 64, SIDE = 16, PILOT = 2, ENV = 12;
+  var GRAY2 = [0, 1, 3, 2];               /* 2-bit value -> level index */
+  var UNGRAY2 = [0, 1, 3, 2];             /* level index -> 2-bit value */
+  function levelsFor(b) { return b === 1 ? [0, 255] : [0, 85, 170, 255]; }
+  /* Everything the sender and receiver must agree on, from the frame size and
+     the four knobs (cell size, bits per cell, parity bytes per codeword, bands). */
+  function layout(W, H, c, b, nsym, nb) {
+    var Lv = 1 << b, pil = Lv * PILOT;
+    var x0 = SIDE, y0 = STRIP;
+    var cols = Math.floor((W - 2 * SIDE) / c), rows = Math.floor((H - 2 * STRIP) / c);
+    var R = Math.floor(rows / nb), dcols = cols - 2 * pil;
+    var cap = Math.floor(dcols * R * b / 8), ncw = Math.floor(cap / 255), k = 255 - nsym;
+    var msgMax = ncw * k, bsMax = msgMax - ENV - 16;
+    return { W: W, H: H, c: c, b: b, L: Lv, nsym: nsym, nb: nb, x0: x0, y0: y0, cols: cols, rows: rows, R: R,
+      pil: pil, dcols: dcols, cap: cap, ncw: ncw, k: k, coded: ncw * 255, msgMax: msgMax, bsMax: bsMax,
+      levels: levelsFor(b), cellsUsed: Math.ceil(ncw * 255 * 8 / b) };
+  }
+  /* bands for a frame: aim for symbols near `want` bytes, within what fits */
+  function bandsFor(W, H, c, b, nsym, want) {
+    var best = 1;
+    for (var nb = 1; nb <= 64; nb++) {
+      var l = layout(W, H, c, b, nsym, nb);
+      if (l.bsMax < 256 || l.R < 2) break;
+      best = nb;
+      if (l.bsMax <= want) break;
+    }
+    return best;
+  }
+
+  function scramSeed(band) { return ((0x9E3779B9 ^ Math.imul(band + 1, 0x85EBCA6B)) >>> 0) || 1; }
+  function scramble(buf, n, band) {
+    var s = scramSeed(band);
+    for (var i = 0; i < n; i += 4) {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+      buf[i] ^= s & 255; if (i + 1 < n) buf[i + 1] ^= (s >>> 8) & 255;
+      if (i + 2 < n) buf[i + 2] ^= (s >>> 16) & 255; if (i + 3 < n) buf[i + 3] ^= (s >>> 24) & 255;
+    }
+  }
+
+  /* [frame 4][band 2][len 2][packet][CRC-32 4] */
+  function buildMessage(seq, band, packet, out) {
+    var n = packet.length;
+    out.fill(0);
+    out[0] = seq >>> 24; out[1] = (seq >>> 16) & 255; out[2] = (seq >>> 8) & 255; out[3] = seq & 255;
+    out[4] = band >>> 8; out[5] = band & 255; out[6] = n >>> 8; out[7] = n & 255;
+    out.set(packet, 8);
+    var c = crc32(out.subarray(0, 8 + n));
+    out[8 + n] = c >>> 24; out[9 + n] = (c >>> 16) & 255; out[10 + n] = (c >>> 8) & 255; out[11 + n] = c & 255;
+    return out;
+  }
+  /* test frames: a known payload the receiver can rebuild to count raw errors */
+  function testPacket(lay, seq, band) {
+    var n = lay.msgMax - ENV, p = new Uint8Array(n), s = ((seq * 2654435761) ^ (band * 40503) ^ 0x5bd1e995) >>> 0 || 7;
+    for (var i = 0; i < n; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; p[i] = s & 255; }
+    return p;
+  }
+  /* message (msgMax bytes) -> coded band (ncw*255 bytes), interleaved and scrambled */
+  function encodeBand(lay, msg, band, coded, cw) {
+    var ncw = lay.ncw, k = lay.k;
+    cw = cw || new Uint8Array(255);
+    for (var i = 0; i < ncw; i++) {
+      cw.set(msg.subarray(i * k, i * k + k), 0);
+      rsEncode(cw, 0, k, lay.nsym);
+      for (var j = 0; j < 255; j++) coded[j * ncw + i] = cw[j];
+    }
+    scramble(coded, lay.coded, band);
+    return coded;
+  }
+  /* coded band (scrambled, in place) -> {ok, fixed, msg} ; msg is a view of `msg` */
+  function decodeBand(lay, coded, band, msg, cw) {
+    var ncw = lay.ncw, k = lay.k, fixed = 0, bad = 0;
+    cw = cw || new Uint8Array(255);
+    scramble(coded, lay.coded, band);
+    for (var i = 0; i < ncw; i++) {
+      for (var j = 0; j < 255; j++) cw[j] = coded[j * ncw + i];
+      var r = rsDecode(cw, 0, 255, lay.nsym);
+      if (r < 0) { bad++; } else fixed += r;
+      msg.set(cw.subarray(0, k), i * k);
+    }
+    return { badCw: bad, fixed: fixed };
+  }
+  function parseMessage(msg) {
+    var n = (msg[6] << 8) | msg[7];
+    if (8 + n + 4 > msg.length) return null;
+    var c = crc32(msg.subarray(0, 8 + n));
+    var g = ((msg[8 + n] << 24) | (msg[9 + n] << 16) | (msg[10 + n] << 8) | msg[11 + n]) >>> 0;
+    if (c !== g) return null;
+    return { seq: ((msg[0] << 24) | (msg[1] << 16) | (msg[2] << 8) | msg[3]) >>> 0, band: (msg[4] << 8) | msg[5], packet: msg.subarray(8, 8 + n) };
+  }
+
+  /* ---- header: 21 bytes as 1-bit blocks in the top strip ---- */
+  function headerBlock(w) { return Math.max(4, Math.floor((w - 2 * STRIP) / (HDR_LEN * 8))); }
+  function headerBytes(h) {
+    var o = new Uint8Array(HDR_LEN);
+    o[0] = 0x4C; o[1] = 0x50; o[2] = 1;
+    o[3] = h.W >>> 8; o[4] = h.W & 255; o[5] = h.H >>> 8; o[6] = h.H & 255;
+    o[7] = h.c; o[8] = h.b; o[9] = h.nsym; o[10] = h.nb; o[11] = h.mode; o[12] = h.rung || 0;
+    o[13] = h.seq >>> 24; o[14] = (h.seq >>> 16) & 255; o[15] = (h.seq >>> 8) & 255; o[16] = h.seq & 255;
+    var c = crc32(o.subarray(0, 17));
+    o[17] = c >>> 24; o[18] = (c >>> 16) & 255; o[19] = (c >>> 8) & 255; o[20] = c & 255;
+    return o;
+  }
+  function parseHeaderBytes(o) {
+    if (o[0] !== 0x4C || o[1] !== 0x50 || o[2] !== 1) return null;
+    var c = crc32(o.subarray(0, 17)), g = ((o[17] << 24) | (o[18] << 16) | (o[19] << 8) | o[20]) >>> 0;
+    if (c !== g) return null;
+    return { W: (o[3] << 8) | o[4], H: (o[5] << 8) | o[6], c: o[7], b: o[8], nsym: o[9], nb: o[10], mode: o[11], rung: o[12],
+      seq: ((o[13] << 24) | (o[14] << 16) | (o[15] << 8) | o[16]) >>> 0 };
+  }
+
+  /* ---- sender: paint a frame into a W*H luma buffer ---- */
+  function markerPx(u, v) { var d = Math.max(Math.abs(u - 23.5), Math.abs(v - 23.5)); return (d >= 8 && d < 16) ? 255 : 0; }
+  function markerOrigins(W, H) { return [[INSET, INSET], [W - INSET - MARK, INSET], [INSET, H - INSET - MARK], [W - INSET - MARK, H - INSET - MARK]]; }
+  /* the parts that never change for a given layout: background, markers, ramp, pilots */
+  function makeTemplate(lay, ramp) {
+    var W = lay.W, H = lay.H, Y = new Uint8Array(W * H).fill(128), o = markerOrigins(W, H), i, u, v;
+    for (i = 0; i < 4; i++) for (v = 0; v < MARK; v++) for (u = 0; u < MARK; u++) Y[(o[i][1] + v) * W + o[i][0] + u] = markerPx(u, v);
+    if (ramp) {
+      var rw = Math.floor((W - 2 * STRIP) / 16);
+      for (v = H - 44; v < H - 20; v++) for (u = 0; u < 16 * rw; u++) Y[v * W + STRIP + u] = Math.floor(u / rw) * 17;
+    }
+    var c = lay.c, lv = lay.levels;
+    for (var bnd = 0; bnd < lay.nb; bnd++) {
+      for (var r = 0; r < lay.R; r++) {
+        var py = lay.y0 + (bnd * lay.R + r) * c;
+        for (var l = 0; l < lay.L; l++) for (var p = 0; p < PILOT; p++) {
+          var cl = l * PILOT + p, cr = lay.pil + lay.dcols + l * PILOT + p;
+          for (v = 0; v < c; v++) for (u = 0; u < c; u++) {
+            Y[(py + v) * W + lay.x0 + cl * c + u] = lv[l];
+            Y[(py + v) * W + lay.x0 + cr * c + u] = lv[l];
+          }
+        }
+      }
+    }
+    return Y;
+  }
+  function paintHeader(Y, W, hdr) {
+    var hb = headerBlock(W), x0 = STRIP + Math.floor(((W - 2 * STRIP) - HDR_LEN * 8 * hb) / 2);
+    for (var i = 0; i < HDR_LEN * 8; i++) {
+      var bit = (hdr[i >> 3] >> (7 - (i & 7))) & 1, val = bit ? 255 : 0;
+      for (var v = 20; v < 44; v++) Y.fill(val, v * W + x0 + i * hb, v * W + x0 + (i + 1) * hb);
+    }
+  }
+  /* paint one band's coded bytes (padding cells get scrambler noise) */
+  var PADBUF = null;
+  function paintBand(Y, lay, band, coded) {
+    var W = lay.W, c = lay.c, b = lay.b, lv = lay.levels, dcols = lay.dcols, R = lay.R;
+    var total = dcols * R, perByte = 8 / b, mask = (1 << b) - 1;
+    var bytesNeeded = Math.ceil(total / perByte);
+    if (!PADBUF || PADBUF.length < bytesNeeded) PADBUF = new Uint8Array(bytesNeeded);
+    var src = coded;
+    if (coded.length < bytesNeeded) { PADBUF.fill(0, 0, bytesNeeded); PADBUF.set(coded); scramble(PADBUF.subarray(coded.length, bytesNeeded), bytesNeeded - coded.length, band + 4096); src = PADBUF; }
+    var cell = 0, xs = lay.x0 + lay.pil * c;
+    for (var r = 0; r < R; r++) {
+      var rowBase = (lay.y0 + (band * R + r) * c) * W;
+      for (var col = 0; col < dcols; col++, cell++) {
+        var byte = src[(cell / perByte) | 0], sh = 8 - b - (cell % perByte) * b;
+        var sym = (byte >> sh) & mask, val = lv[b === 1 ? sym : GRAY2[sym]];
+        var px = rowBase + xs + col * c;
+        if (c === 2) { Y[px] = val; Y[px + 1] = val; Y[px + W] = val; Y[px + W + 1] = val; }
+        else for (var v = 0; v < c; v++) for (var u = 0; u < c; u++) Y[px + v * W + u] = val;
+      }
+    }
+  }
+
+  /* ---- receiver: find the markers ---- */
+  function lumaAt(Y, w, h, stride, x, y) {
+    x = x < 0 ? 0 : x >= w ? w - 1 : x; y = y < 0 ? 0 : y >= h ? h - 1 : y;
+    return Y[y * stride + x];
+  }
+  var RING_W = [], RING_B = [];
+  (function () {
+    for (var t = -12; t <= 12; t += 4) { RING_W.push([t, -12], [t, 12], [-12, t], [12, t]); RING_B.push([t * 1.6 | 0, -20], [t * 1.6 | 0, 20], [-20, t * 1.6 | 0], [20, t * 1.6 | 0]); }
+    for (var a = -5; a <= 5; a += 5) for (var b2 = -5; b2 <= 5; b2 += 5) RING_B.push([a, b2]);
+  })();
+  function markerScore(Y, w, h, stride, cx, cy) {
+    var sw = 0, sb = 0, i;
+    for (i = 0; i < RING_W.length; i++) sw += lumaAt(Y, w, h, stride, cx + RING_W[i][0], cy + RING_W[i][1]);
+    for (i = 0; i < RING_B.length; i++) sb += lumaAt(Y, w, h, stride, cx + RING_B[i][0], cy + RING_B[i][1]);
+    return { s: sw / RING_W.length - sb / RING_B.length, w: sw / RING_W.length, b: sb / RING_B.length };
+  }
+  /* edge crossings along a line through the marker centre, to a fraction of a pixel */
+  function refine(Y, w, h, stride, cx, cy, mid, horiz) {
+    var acc = 0, n = 0;
+    for (var line = -3; line <= 3; line++) {
+      var prof = [];
+      for (var t = -24; t <= 24; t++) prof.push(horiz ? lumaAt(Y, w, h, stride, cx + t, cy + line) : lumaAt(Y, w, h, stride, cx + line, cy + t));
+      var want = [-16.5, -8.5, 7.5, 15.5], found = 0, sum = 0;   /* crossings relative to cx, in pixel-index space */
+      for (var q = 0; q < 4; q++) {
+        var best = null, bd = 99;
+        for (var i = 0; i < prof.length - 1; i++) {
+          var a = prof[i] - mid, b = prof[i + 1] - mid;
+          if ((a < 0) !== (b < 0)) { var pos = (i - 24) + a / (a - b), dd = Math.abs(pos - want[q]); if (dd < bd) { bd = dd; best = pos; } }
+        }
+        if (best !== null && bd < 4) { sum += best - want[q]; found++; }
+      }
+      if (found >= 3) { acc += sum / found; n++; }
+    }
+    return n ? acc / n : null;
+  }
+  /* Finds the four markers; returns per-corner offsets (pixels) from where a
+     1:1 frame of the capture's own size would put them. */
+  function locate(Y, w, h, stride, R) {
+    R = R || 24;
+    var o = markerOrigins(w, h), offs = [], blk = 0, wht = 0;
+    for (var i = 0; i < 4; i++) {
+      var ex = o[i][0] + 24, ey = o[i][1] + 24, best = null, all = [];
+      for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+        var sc = markerScore(Y, w, h, stride, ex + dx, ey + dy);
+        sc.dx = dx; sc.dy = dy; all.push(sc);
+        if (!best || sc.s > best.s) best = sc;
+      }
+      if (!best || best.s < 40) return null;
+      /* the 8 px ring scores the same over a small plateau of positions:
+         take the plateau's centre, then measure the edges */
+      var px = 0, py = 0, pn = 0;
+      for (var a = 0; a < all.length; a++) if (all[a].s >= best.s - 3 && Math.abs(all[a].dx - best.dx) <= 8 && Math.abs(all[a].dy - best.dy) <= 8) { px += all[a].dx; py += all[a].dy; pn++; }
+      best.dx = Math.round(px / pn); best.dy = Math.round(py / pn);
+      var mid = (best.w + best.b) / 2;
+      var fx = refine(Y, w, h, stride, ex + best.dx, ey + best.dy, mid, true);
+      var fy = refine(Y, w, h, stride, ex + best.dx, ey + best.dy, mid, false);
+      offs.push([best.dx + (fx === null ? 0 : fx), best.dy + (fy === null ? 0 : fy)]);
+      blk += best.b; wht += best.w;
+    }
+    return { off: offs, black: blk / 4, white: wht / 4, w: w, h: h };
+  }
+  function offsetAt(geo, x, y) {
+    var fx = x / geo.w, fy = y / geo.h, o = geo.off;
+    return [ (o[0][0] * (1 - fx) + o[1][0] * fx) * (1 - fy) + (o[2][0] * (1 - fx) + o[3][0] * fx) * fy,
+             (o[0][1] * (1 - fx) + o[1][1] * fx) * (1 - fy) + (o[2][1] * (1 - fx) + o[3][1] * fx) * fy ];
+  }
+  function readHeader(Y, w, h, stride, geo) {
+    var hb = headerBlock(w), x0 = STRIP + Math.floor(((w - 2 * STRIP) - HDR_LEN * 8 * hb) / 2), mid = (geo.black + geo.white) / 2;
+    var o = new Uint8Array(HDR_LEN);
+    for (var i = 0; i < HDR_LEN * 8; i++) {
+      var x = x0 + i * hb + (hb >> 1), y = 32, off = offsetAt(geo, x, y), s = 0, n = 0;
+      for (var dy = -3; dy <= 3; dy += 3) for (var dx = -1; dx <= 1; dx++) { s += lumaAt(Y, w, h, stride, Math.round(x + off[0]) + dx, Math.round(y + off[1]) + dy); n++; }
+      if (s / n > mid) o[i >> 3] |= 1 << (7 - (i & 7));
+    }
+    return parseHeaderBytes(o);
+  }
+  /* sample one cell: whole 2x2 cell, or the inside of larger cells (the
+     capture card sharpens edges, so their outer pixels overshoot) */
+  function sampleCell(Y, stride, sx, sy, c) {
+    if (c === 2) return (Y[sy * stride + sx] + Y[sy * stride + sx + 1] + Y[(sy + 1) * stride + sx] + Y[(sy + 1) * stride + sx + 1]) >> 2;
+    if (c === 3) return Y[(sy + 1) * stride + sx + 1];
+    var s = 0, n = 0;
+    for (var v = 1; v < c - 1; v++) for (var u = 1; u < c - 1; u++) { s += Y[(sy + v) * stride + sx + u]; n++; }
+    return (s / n) | 0;
+  }
+  /* Read one band's cells into coded bytes. Returns the band's level means
+     (left and right pilots) and their spread, for the self-test. */
+  function readBand(Y, w, h, stride, geo, lay, band, coded, stats) {
+    var c = lay.c, b = lay.b, Lv = lay.L, R = lay.R, dcols = lay.dcols, pil = lay.pil;
+    var mL = new Float64Array(Lv), mR = new Float64Array(Lv), qL = new Float64Array(Lv), qR = new Float64Array(Lv), nP = 0;
+    var yMid = lay.y0 + (band * R + (R >> 1)) * c;
+    var oL = offsetAt(geo, lay.x0, yMid), oR = offsetAt(geo, lay.x0 + lay.cols * c, yMid);
+    for (var r = 0; r < R; r++) {
+      var py = lay.y0 + (band * R + r) * c;
+      for (var l = 0; l < Lv; l++) for (var p = 0; p < PILOT; p++) {
+        var cl = l * 2 + p, cr = pil + dcols + l * 2 + p;
+        var sxl = Math.round(lay.x0 + cl * c + oL[0]), syl = Math.round(py + oL[1]);
+        var sxr = Math.round(lay.x0 + cr * c + oR[0]), syr = Math.round(py + oR[1]);
+        if (sxl < 0 || syl < 0 || sxr + c > w || syr + c > h || syl + c > h) return null;
+        var vl = sampleCell(Y, stride, sxl, syl, c), vr = sampleCell(Y, stride, sxr, syr, c);
+        mL[l] += vl; mR[l] += vr; qL[l] += vl * vl; qR[l] += vr * vr;
+      }
+      nP += PILOT;
+    }
+    for (l = 0; l < Lv; l++) { mL[l] /= nP; mR[l] /= nP; qL[l] = Math.sqrt(Math.max(0, qL[l] / nP - mL[l] * mL[l])); qR[l] = Math.sqrt(Math.max(0, qR[l] / nP - mR[l] * mR[l])); }
+    if (stats) { stats.mL = Array.from(mL); stats.mR = Array.from(mR); stats.sL = Array.from(qL); stats.sR = Array.from(qR); }
+    /* thresholds at the left and right edges, lerped across */
+    var tl = [], tr = [];
+    for (l = 0; l < Lv - 1; l++) { tl.push((mL[l] + mL[l + 1]) / 2); tr.push((mR[l] + mR[l + 1]) / 2); }
+    var perByte = 8 / b, nCells = lay.cellsUsed, cell = 0, acc = 0, nb = 0, outI = 0;
+    var xs = lay.x0 + pil * c;
+    coded.fill(0, 0, lay.coded);
+    for (r = 0; r < R && cell < nCells; r++) {
+      var py2 = lay.y0 + (band * R + r) * c, fy = r / Math.max(1, R - 1);
+      var oy = (oL[1] + oR[1]) / 2;
+      for (var col = 0; col < dcols && cell < nCells; col++, cell++) {
+        var f = col / dcols, ox = oL[0] + (oR[0] - oL[0]) * f;
+        var sx = Math.round(xs + col * c + ox), sy = Math.round(py2 + oy);
+        if (sx < 0 || sy < 0 || sx + c > w || sy + c > h) return null;
+        var v = sampleCell(Y, stride, sx, sy, c), sym;
+        if (b === 1) sym = v > tl[0] + (tr[0] - tl[0]) * f ? 1 : 0;
+        else {
+          var t0 = tl[0] + (tr[0] - tl[0]) * f, t1 = tl[1] + (tr[1] - tl[1]) * f, t2 = tl[2] + (tr[2] - tl[2]) * f;
+          sym = UNGRAY2[v < t1 ? (v < t0 ? 0 : 1) : (v < t2 ? 2 : 3)];
+        }
+        acc = (acc << b) | sym; nb += b;
+        if (nb === 8) { coded[outI++] = acc; acc = 0; nb = 0; }
+      }
+    }
+    return { mL: mL, mR: mR };
+  }
+
+  /* Receiver: one captured frame -> header and band results. `st` keeps
+     the geometry and scratch buffers between frames. */
+  function decodeFrame(Y, w, h, stride, st, opts) {
+    opts = opts || {};
+    st.frames = (st.frames || 0) + 1;
+    if (!st.geo || st.relock) { st.geo = locate(Y, w, h, stride); st.relock = false; st.locks = (st.locks || 0) + 1; if (!st.geo) return { ok: false, why: "markers" }; }
+    var hdr = readHeader(Y, w, h, stride, st.geo);
+    if (!hdr) { st.geo = locate(Y, w, h, stride); st.locks++; if (!st.geo) return { ok: false, why: "markers" }; hdr = readHeader(Y, w, h, stride, st.geo); if (!hdr) return { ok: false, why: "header" }; }
+    var key = [hdr.W, hdr.H, hdr.c, hdr.b, hdr.nsym, hdr.nb].join(",");
+    if (st.key !== key) {
+      st.key = key; st.lay = layout(hdr.W, hdr.H, hdr.c, hdr.b, hdr.nsym, hdr.nb);
+      st.coded = new Uint8Array(st.lay.coded); st.msg = new Uint8Array(st.lay.msgMax); st.cw = new Uint8Array(255);
+      st.exp = new Uint8Array(st.lay.coded);
+    }
+    var lay = st.lay, res = { ok: true, hdr: hdr, bands: [], geo: st.geo };
+    var failed = 0;
+    for (var band = 0; band < lay.nb; band++) {
+      var bs = opts.stats ? {} : null;
+      var rb = readBand(Y, w, h, stride, st.geo, lay, band, st.coded, bs);
+      var br = { band: band, ok: false };
+      if (!rb) { br.why = "edge"; res.bands.push(br); failed++; continue; }
+      if (hdr.mode === 1 && opts.stats) {
+        /* test frame: rebuild what was sent and count raw errors before RS */
+        var tm = buildMessage(hdr.seq, band, testPacket(lay, hdr.seq, band), new Uint8Array(lay.msgMax));
+        encodeBand(lay, tm, band, st.exp, st.cw);
+        var be = 0, bits = 0;
+        for (var i = 0; i < lay.coded; i++) { var x = st.coded[i] ^ st.exp[i]; if (x) { be++; while (x) { bits += x & 1; x >>>= 1; } } }
+        br.byteErr = be; br.bitErr = bits; br.bytes = lay.coded;
+      }
+      if (bs) br.levels = bs;
+      var dr = decodeBand(lay, st.coded, band, st.msg, st.cw);
+      br.fixed = dr.fixed; br.badCw = dr.badCw;
+      var pm = dr.badCw ? null : parseMessage(st.msg);
+      if (pm && pm.band === band) { br.ok = true; br.seq = pm.seq; br.torn = pm.seq !== hdr.seq; if (hdr.mode === 0) br.packet = pm.packet.slice(); }
+      else failed++;
+      res.bands.push(br);
+    }
+    if (failed > lay.nb / 2) st.relock = true;
+    return res;
+  }
+
+  return { layout: layout, bandsFor: bandsFor, rsEncode: rsEncode, rsDecode: rsDecode, buildMessage: buildMessage,
+    testPacket: testPacket, encodeBand: encodeBand, decodeBand: decodeBand, parseMessage: parseMessage,
+    headerBytes: headerBytes, parseHeaderBytes: parseHeaderBytes, makeTemplate: makeTemplate, paintHeader: paintHeader,
+    paintBand: paintBand, locate: locate, readHeader: readHeader, decodeFrame: decodeFrame, ENV: ENV, HDR_LEN: HDR_LEN };
+})();
+
+
 function sha256Sync(b) { var st = sha256Init(); sha256Update(st, b); return sha256Final(st); }
 
 if (typeof module !== "undefined") module.exports = {
   xorInto, HEADER, concatBytes, pickIndices, solitonTable,
-  sha256Init, sha256Update, sha256Final, sha256Sync, crc32Update, crc32Async, yieldTask, containerReserve, sealContainer, openContainerParts, partsLength, sha256Parts, sha256Blob, base45Encode, base45Decode, crc32, makeEncoder, makeDecoder, parseHeader, buildContainer, openContainer, FLAG_ENC, FLAG_GZ, rungOf, withRung, gzipBytes, gunzipBytes, sha256Hex, subtleOK
+  sha256Init, sha256Update, sha256Final, sha256Sync, crc32Update, crc32Async, yieldTask, containerReserve, sealContainer, openContainerParts, partsLength, sha256Parts, sha256Blob, base45Encode, base45Decode, crc32, makeEncoder, makeDecoder, parseHeader, buildContainer, openContainer, FLAG_ENC, FLAG_GZ, rungOf, withRung, gzipBytes, gunzipBytes, sha256Hex, subtleOK, PX
 };

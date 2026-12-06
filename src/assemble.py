@@ -23,7 +23,7 @@ def read(path, mode="r"):
 # --- core.js, stripped of its Node export tail and wrapped as the LW namespace ---
 core = read(os.path.join(HERE, "core.js")).split('if (typeof module !== "undefined")')[0].rstrip("\n")
 # Names the page sees on LW. Order is kept stable so the build is reproducible.
-EXPORTS = ("sha256Init,sha256Update,sha256Final,sha256Sync,crc32Update,crc32Async,yieldTask,containerReserve,sealContainer,openContainerParts,partsLength,sha256Parts,sha256Blob,base45Encode,base45Decode,crc32,makeEncoder,makeDecoder,parseHeader,buildContainer,openContainer,FLAG_ENC,FLAG_GZ,rungOf,withRung,gzipBytes,gunzipBytes,sha256Hex,subtleOK").split(",")
+EXPORTS = ("sha256Init,sha256Update,sha256Final,sha256Sync,crc32Update,crc32Async,yieldTask,containerReserve,sealContainer,openContainerParts,partsLength,sha256Parts,sha256Blob,base45Encode,base45Decode,crc32,makeEncoder,makeDecoder,parseHeader,buildContainer,openContainer,FLAG_ENC,FLAG_GZ,rungOf,withRung,gzipBytes,gunzipBytes,sha256Hex,subtleOK,PX").split(",")
 core = (
     "var LW=(function(){\n" + core +
     "\nreturn {" + ",".join(n + ":" + n for n in EXPORTS) + "};\n})();"
@@ -94,6 +94,8 @@ hooks = (
     'window.__restarts=function(){return {send:senderRestarts,recv:activeEngine&&activeEngine.restarts?activeEngine.restarts():-1,'
     'live:activeEngine&&activeEngine.live?activeEngine.live():-1}};'
     'window.__st=function(){return {scanning:scanning,read:readCount,pend:pendingGen,active:activeN,hold:rHold.size,sent:sent}};'
+    # capture-card mode (tests/capture-e2e.js)
+    'window.__px=function(){return px};window.__pxRx=function(){return pxRx};'
     '\nsetRole("send");'
 )
 with open(os.path.join(HERE, "test-copy.html"), "w") as f:
