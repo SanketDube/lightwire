@@ -23,7 +23,7 @@ points at playwright-core if it is not resolvable from here.
 | `hang.js` | Hangs workers mid-transfer and checks the stream recovers. `spin` = endless loop, `mute` = worker alive but silent | `node hang.js send lightwire-test.html mute` / `node hang.js recv lightwire-test.html mute` |
 | `stall.js` | Makes one stage of the receiver's read loop stop answering after 20 s of good reading: `track` = the copied camera track stops delivering frames, `bitmap` = turning a camera frame into an image never finishes. Prints codes/s every 5 s and the receiver's read-loop status line | `node stall.js lightwire-test.html track` / `... bitmap` |
 | `oom.js` | Recreates the field failure: the page is refused every ArrayBuffer of LIMIT bytes or more for UNTIL ms, then memory comes back. Checks reading carries on, errors are shown, and the decoder recovers | `node oom.js lightwire-test.html 8388608` / `node oom.js lightwire-test.html 524288 30000` |
-| `memtest.js` | A whole transfer pushed into the real receiver (decoder, IndexedDB resume log, final CRC/SHA-256 check, file assembly) while measuring Chrome's total memory; the sender is simulated in Node and never holds the file | `node memtest.js lightwire-test.html 1024 2700` |
+| `memtest.js` | Set `MEM_LIMIT=1048576` to refuse the page every buffer of 1 MB or more for the whole run (the field state); 2026.12.06.3 completes a 427 MB receive that way. A whole transfer pushed into the real receiver (decoder, IndexedDB resume log, final CRC/SHA-256 check, file assembly) while measuring Chrome's total memory; the sender is simulated in Node and never holds the file | `node memtest.js lightwire-test.html 1024 2700` |
 
 `memtest.js` reads process memory from `/proc`, so its memory figures need
 Linux (WSL works). The transfer and verification part runs anywhere.
@@ -40,6 +40,10 @@ The fixes they cover (now in `src/`):
   decoder stayed broken even after memory came back. Now slabs are under 1 MB,
   the resume log writes 512 KB batches, a refused allocation leaves the decoder
   unchanged, and read errors are counted and shown on screen.
+- 2026.12.06.3: the decoder's bookkeeping lists grew by copying into one array
+  1.5x the size: at K=165,000 that asked for 6 MB at 42% of the codes and 9 MB at
+  56%, where the field receiver froze twice. They now live in 256 KB pages, so no
+  request reaches 1 MB at any file size.
 
 ## Results on 6 December 2026 (Linux, 2 cores, 8 GB, Chrome headless)
 

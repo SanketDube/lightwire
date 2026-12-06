@@ -35,6 +35,8 @@ function frame(seed){ const idx=LW.pickIndices(seed,K,cum), f=new Uint8Array(16+
     for(const t in now) byType[t]=Math.max(byType[t]||0,now[t]|0); return kb/1024; }
   const p=await br.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('dialog',d=>d.accept());
   await p.goto('http://127.0.0.1:8140/'+page_); await p.click('#tabRecv');
+  if(process.env.MEM_LIMIT) await p.evaluate(LIM=>{ for(const n of ['Uint8Array','Uint32Array','Int32Array','Uint8ClampedArray','ArrayBuffer']){ const T=window[n];
+      window[n]=new Proxy(T,{construct(t,a,nt){ const b=typeof a[0]==='number'?a[0]*(t.BYTES_PER_ELEMENT||1):0; if(b>=LIM){ window.__refused=(window.__refused||0)+1; window.__refusedMax=Math.max(window.__refusedMax||0,b); throw new RangeError('Array buffer allocation failed'); } return Reflect.construct(t,a,nt); }}); } },+process.env.MEM_LIMIT);
   if(process.env.NO_RESUME) await p.evaluate(()=>{ window.__rs().ok=false; });
   const pcdp=await p.context().newCDPSession(p); await pcdp.send('Performance.enable'); let heapPeak=0;
   const base=await chromeMB(); let peak=base, seed=1, t0=Date.now(), lastS=0;
@@ -56,6 +58,7 @@ function frame(seed){ const idx=LW.pickIndices(seed,K,cum), f=new Uint8Array(16+
   const msg=await p.evaluate(()=>document.getElementById('doneMsg').textContent.slice(0,140));
   console.log(`${MB} MB @ ${BS} B/code (K=${K}): Chrome baseline ${base|0} MB, peak while receiving ${peak|0} MB, peak during check/assembly ${peakCheck|0} MB` +
     ` -> ${(((peakCheck-base))/MB).toFixed(2)}x the file | codes ${seed-1} (${((seed-1)/K).toFixed(3)}x K) | receive ${tDec|0}s check ${((Date.now()-t1)/1000)|0}s | result: ${state||'TIMEOUT'} "${msg}"`);
+  if(process.env.MEM_LIMIT) console.log('  refused allocations:',await p.evaluate(()=>window.__refused||0),'largest refused',await p.evaluate(()=>((window.__refusedMax||0)/1048576).toFixed(1)),'MB; status:',await p.evaluate(()=>((document.getElementById('rDiag')||{}).textContent||'').slice(-110)));
   console.log('  peak by process type (MB):',JSON.stringify(byType),'page JS heap peak',heapPeak,'MB',process.env.NO_RESUME?'(resume store OFF)':'');
   if(errs.length) console.log('page errors:',errs.slice(0,3));
   await br.close(); srv.close();
