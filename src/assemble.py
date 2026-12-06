@@ -88,7 +88,13 @@ hooks = (
     'window.__calFinish=finishCal;window.__calLadder=CAL_LADDER;'
     'window.__calTiming=function(ms,settle,quiet){CAL_MS=ms;CAL_SETTLE=settle;CAL_QUIET=quiet};'
     'window.__calFps=function(){return CAL_FPS};window.__calAim=function(){return calAiming};''window.__aim=function(){return aimSt};window.__calHeld=function(){return calHeld};'
-    'window.__takeRec=takeRecommendation;\nsetRole("send");'
+    'window.__takeRec=takeRecommendation;'
+    # long-run, stall and memory tests (tests/README-longrun.md)
+    'window.__rx=function(){return RX};window.__rs=function(){return RS};'
+    'window.__restarts=function(){return {send:senderRestarts,recv:activeEngine&&activeEngine.restarts?activeEngine.restarts():-1,'
+    'live:activeEngine&&activeEngine.live?activeEngine.live():-1}};'
+    'window.__st=function(){return {scanning:scanning,read:readCount,pend:pendingGen,active:activeN,hold:rHold.size,sent:sent}};'
+    '\nsetRole("send");'
 )
 with open(os.path.join(HERE, "test-copy.html"), "w") as f:
     f.write(out.replace('setRole("send");', hooks))

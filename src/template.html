@@ -114,7 +114,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.05.4</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.2</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -299,6 +299,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <div class="cell"><dt>Optics</dt><dd id="rVerdict" class="sm">—</dd></div>
     </dl>
     <p class="verdict" id="rAdvice" style="margin:12px 0 0">Watching how this setup reads the codes…</p>
+    <p class="verdict" id="rDiag" style="margin:6px 0 0;font-family:var(--mono);font-size:11px;color:var(--dim)"></p>
     <!-- The ACK code sits above the block grid on purpose. The grid grows with
          the file, and anything below it gets pushed off a large transfer's
          screen -- including the one thing the sender's camera needs to see. -->
@@ -467,7 +468,8 @@ function getEngine(){
         var n=Math.min(3,Math.max(2,(navigator.hardwareConcurrency||2)-1));
         var pool=[];
         var boots=[];
-        for(var i=0;i<n;i++) boots.push(new Promise(function(res){
+        var respawns=0, BOOTING=function(){};
+        function bootOne(){ return new Promise(function(res){
           var w=new Worker(url), done=false;
           var t=setTimeout(function(){ if(!done){done=true;try{w.terminate()}catch(e){} res(null);} },10000);
           w.onerror=function(){ if(!done){done=true;clearTimeout(t);try{w.terminate()}catch(e){} res(null);} };
@@ -477,16 +479,35 @@ function getEngine(){
             res(w);
           };
           w.postMessage({type:"init",wasm:bin.buffer.slice(0),opts:ZX_OPTS});
-        }));
+        }); }
+        for(var i=0;i<n;i++) boots.push(bootOne());
         return Promise.all(boots).then(function(ws){
           ws.forEach(function(w){ if(w) pool.push({w:w,cb:null}); });
           if(!pool.length) return null;
-          pool.forEach(function(s){
+          /* A worker that hangs or dies is REPLACED, not dropped. The pool lives
+             for the whole page session, so dropping one per incident used to shrink
+             it run after run until decoding fell back to the main thread and the
+             receiver seemed to freeze. */
+          function wire(s){
             s.w.onmessage=function(ev){ var cb=s.cb; s.cb=null; if(cb) cb(ev.data.list||null); };
-            s.w.onerror=function(){ var cb=s.cb; s.cb=null; if(cb) cb(null); };
-          });
+            s.w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); var cb=s.cb; s.cb=null; if(cb) cb(null); respawn(s); };
+          }
+          function respawn(s){
+            if(s.booting) return;
+            try{ s.w.terminate(); }catch(e){}
+            s.booting=true; s.cb=BOOTING; respawns++;
+            bootOne().then(function(w){
+              s.booting=false;
+              if(w){ s.w=w; s.cb=null; wire(s); }
+              else { var k=pool.indexOf(s); if(k>=0) pool.splice(k,1); }   /* could not start a new one */
+            });
+          }
+          pool.forEach(wire);
           var fallback=null;
-          return {kind:"zxing",threads:pool.length,parallel:pool.length,read:function(video,cnv,ctx){
+          return {kind:"zxing",threads:pool.length,parallel:pool.length,
+            live:function(){ var k=0; for(var i=0;i<pool.length;i++) if(!pool[i].booting) k++; return k; },
+            restarts:function(){ return respawns; },
+            read:function(video,cnv,ctx){
             if(!pool.length){   /* every worker hung and was dropped: read on the main thread */
               if(!fallback) fallback=tryZX().catch(function(){return null});
               return fallback.then(function(z){ return z?z.read(video,cnv,ctx):null; });
@@ -503,8 +524,7 @@ function getEngine(){
                 /* a worker that never answers would hold its slot forever */
                 var dog=setTimeout(function(){
                   if(slot.cb!==done) return;
-                  slot.cb=null; try{slot.w.terminate()}catch(e){}
-                  var k=pool.indexOf(slot); if(k>=0) pool.splice(k,1);
+                  respawn(slot);
                   res(null);
                 },8000);
                 var done=function(list){ clearTimeout(dog); res(list); };
@@ -650,27 +670,58 @@ var workers=[],frameQ=[],genId=0,pendingGen=0,mainSeed=1,seedStart=1,cellPhase=0
    missed from gaps in the sequence numbers, and shuffled codes look like gaps. */
 var rIdx=0,rNext=0,rHold=new Map();
 function dropWorkers(){ activeN=0; }
+/* Render workers are watched. One that dies, or has codes out and has not
+   answered for WORKER_STALL ms, is replaced and the codes it held are written
+   off: the reorder buffer skips them instead of waiting for ever. A fountain
+   code needs no particular code, so a skipped one costs nothing; before this,
+   one lost reply stopped the stream for good. */
+var rSkip=new Set(),workerUrl=null,senderRestarts=0,WORKER_STALL=4000;
+function drainHold(){
+  for(;;){
+    if(rHold.has(rNext)){ frameQ.push(rHold.get(rNext)); rHold.delete(rNext); rNext++; }
+    else if(rSkip.has(rNext)){ rSkip.delete(rNext); rNext++; }
+    else break;
+  }
+}
+function makeWorker(slot){
+  var w=new Worker(workerUrl);
+  slot.w=w; slot.out=new Map(); slot.lastReply=Date.now();
+  w.onmessage=function(ev){
+    var m=ev.data;
+    if(slot.w!==w) return;
+    slot.lastReply=Date.now();
+    if(m.gen!==genId||!slot.out.has(m.idx)) return;
+    slot.out.delete(m.idx);
+    pendingGen--;
+    rHold.set(m.idx,m);
+    drainHold();
+  };
+  w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); replaceWorker(slot); };
+}
+function replaceWorker(slot){
+  slot.out.forEach(function(g,idx){ if(g===genId){ pendingGen=Math.max(0,pendingGen-1); rSkip.add(idx); } });
+  slot.out=new Map();
+  try{ slot.w.terminate(); }catch(e){}
+  senderRestarts++;
+  try{ makeWorker(slot); }
+  catch(e){ var k=workers.indexOf(slot); if(k>=0) workers.splice(k,1); activeN=Math.min(activeN,workers.length); }
+  drainHold();
+}
+setInterval(function(){
+  var now=Date.now();
+  for(var i=0;i<workers.length;i++){ var sl=workers[i]; if(sl.out&&sl.out.size&&now-sl.lastReply>WORKER_STALL) replaceWorker(sl); }
+},1000);
 function bootWorkers(){
   if(workers.length||!window.Worker||!window.URL||!URL.createObjectURL) return;
   try{
-    var url=URL.createObjectURL(new Blob([LIBSRC+"\n"+WORKER_TAIL],{type:"text/javascript"}));
+    if(!workerUrl) workerUrl=URL.createObjectURL(new Blob([LIBSRC+"\n"+WORKER_TAIL],{type:"text/javascript"}));
     var n=Math.min(6,Math.max(1,(navigator.hardwareConcurrency||2)-1));
-    for(var i=0;i<n;i++){
-      var w=new Worker(url);
-      w.onmessage=function(ev){
-        var m=ev.data;
-        if(m.gen!==genId) return;
-        pendingGen--;
-        rHold.set(m.idx,m);
-        while(rHold.has(rNext)){ frameQ.push(rHold.get(rNext)); rHold.delete(rNext); rNext++; }
-      };
-      w.onerror=function(){ workers.forEach(function(x){try{x.terminate()}catch(e){}}); workers=[]; activeN=0; };
-      workers.push(w);
-    }
-  }catch(e){ workers=[]; }
+    for(var i=0;i<n;i++){ var slot={}; makeWorker(slot); workers.push(slot); }
+  }catch(e){ workers.forEach(function(x){ try{ x.w.terminate(); }catch(e2){} }); workers=[]; }
 }
 function initWorkers(){
-  frameQ=[]; pendingGen=0; mainSeed=seedStart; rIdx=0; rNext=0; rHold=new Map();
+  frameQ=[]; pendingGen=0; mainSeed=seedStart; rIdx=0; rNext=0; rHold=new Map(); rSkip=new Set();
+  workers.forEach(function(sl){ sl.out=new Map(); sl.lastReply=Date.now(); });
   activeN=workers.length;
   refill();
 }
@@ -684,7 +735,9 @@ function refill(){
     for(var k=0;k<want;k++){ var pt=parts[k%activeN]; pt.frames.push(enc.frame(mainSeed++).buffer); pt.idx.push(rIdx++); }
     for(var j=0;j<activeN;j++){
       if(!parts[j].frames.length) continue;
-      workers[j].postMessage({type:"render",gen:genId,ecc:ecc,frames:parts[j].frames,idx:parts[j].idx},parts[j].frames);
+      var wsl=workers[j]; if(!wsl.out.size) wsl.lastReply=Date.now();
+      for(var q=0;q<parts[j].idx.length;q++) wsl.out.set(parts[j].idx[q],genId);
+      wsl.w.postMessage({type:"render",gen:genId,ecc:ecc,frames:parts[j].frames,idx:parts[j].idx},parts[j].frames);
       pendingGen+=parts[j].frames.length;
     }
   }
@@ -1650,6 +1703,59 @@ function camFps(){
   var f=RX.fr; return f.length>5?(f.length-1)/((f[f.length-1]-f[0])/1000):0;
 }
 function decFps(){ return RX.decMs?RX.threads*1000/RX.decMs:0; }
+/* ---- read-loop supervisor ----
+   Reading runs camera frame -> bitmap -> decoder worker -> fountain decoder.
+   A stage that stops answering used to stop reading for good while the camera
+   preview carried on. Each second this checks that frames reach the loop and
+   reads come back; a loop that has stalled is torn down and started again, and
+   the stage that stalled is shown, so a field report says where it stuck. */
+var SCAN={cur:null,frames:0,reads:0,hits:0,accepted:0,timeouts:0,restarts:0,why:"",whyAt:0,rpSince:0,drops:{},prev:null};
+var READ_TIMEOUT=10000, STALL_MS=6000;
+/* A code that throws used to be dropped without a word: a receiver that could
+   not get memory looked exactly like a frozen one. Now the error is counted and
+   shown, in the status line and in the advice box. */
+function readError(e){
+  SCAN.errors=(SCAN.errors||0)+1;
+  var m=(e&&e.message)||String(e); SCAN.lastError=m; SCAN.errAt=Date.now();
+  if(/allocation failed|out of memory/i.test(m))
+    $("rAdvice").textContent="The browser is refusing this page memory ("+m+"), so codes are being lost. Close other tabs or programs; if it persists, stop and start the camera, or reload this page: the transfer resumes from its saved progress.";
+}
+function guardRead(p,onTimeout){
+  return new Promise(function(res){
+    var done=false, t=setTimeout(function(){ if(done) return; done=true; SCAN.timeouts++; if(onTimeout) onTimeout(); res(null); },READ_TIMEOUT);
+    p.then(function(v){ if(!done){ done=true; clearTimeout(t); res(v); } },function(){ if(!done){ done=true; clearTimeout(t); res(null); } });
+  });
+}
+function restartScan(why){
+  var G=SCAN.cur;
+  SCAN.restarts++; SCAN.why=why; SCAN.whyAt=Date.now();
+  if(G){ try{ G.reader&&G.reader.cancel(); }catch(e){} try{ G.t&&G.t.stop(); }catch(e){} }
+  startScanning();
+}
+setInterval(function(){
+  var now=Date.now(), G=SCAN.cur, el=$("rDiag");
+  if(!scanning||!G||G.gen!==scanGen||!cam.srcObject){ return; }
+  var live=cam.srcObject.getVideoTracks()[0];
+  if(live&&live.readyState==="live"){
+    /* the drawn-frame loop pauses by design while the page is hidden */
+    if((G.track||!document.hidden)&&now-G.lastFrame>STALL_MS) restartScan("camera frames stopped reaching the reader");
+    else if(G.inflight>=G.par&&now-G.lastRead>STALL_MS) restartScan("decoding stopped answering");
+  }
+  /* saved progress being replayed holds back live codes; a replay that never
+     finishes would hold them back for ever */
+  if(dec&&RS.replayDec===dec&&!RS.replaying){ if(!SCAN.rpSince) SCAN.rpSince=now; else if(now-SCAN.rpSince>15000){ RS.replayDec=null; SCAN.rpSince=0; SCAN.restarts++; SCAN.why="saved-progress replay never finished"; SCAN.whyAt=now; } }
+  else SCAN.rpSince=0;
+  var p=SCAN.prev||{t:now-1000,frames:0,reads:0,hits:0,accepted:0}, dt=Math.max(0.5,(now-p.t)/1000);
+  var f=(SCAN.frames-p.frames)/dt, r=(SCAN.reads-p.reads)/dt, h=(SCAN.hits-p.hits)/dt, a=(SCAN.accepted-p.accepted)/dt;
+  SCAN.prev={t:now,frames:SCAN.frames,reads:SCAN.reads,hits:SCAN.hits,accepted:SCAN.accepted};
+  var dropTxt=Object.keys(SCAN.drops).map(function(k){ return k+" "+SCAN.drops[k]; }).join(", ");
+  el.textContent="frames "+f.toFixed(0)+"/s → decoded "+r.toFixed(0)+"/s → codes "+h.toFixed(0)+"/s → new "+a.toFixed(0)+"/s"
+    +" · in flight "+G.inflight+"/"+G.par
+    +(SCAN.timeouts?" · read timeouts "+SCAN.timeouts:"")
+    +(SCAN.restarts?" · restarted "+SCAN.restarts+"× (last: "+SCAN.why+", "+Math.round((now-SCAN.whyAt)/1000)+" s ago)":"")
+    +(dropTxt?" · held back: "+dropTxt:"")
+    +(SCAN.errors?" · errors "+SCAN.errors+" (last: "+SCAN.lastError+", "+Math.round((now-SCAN.errAt)/1000)+" s ago)":"");
+},1000);
 function startScanning(){
   getEngine().then(function(eng){
     activeEngine=eng;
@@ -1664,6 +1770,8 @@ function startScanning(){
     if(!cam.srcObject) return;   /* camera was stopped before the engine was ready */
     scanning=true;
     var myGen=++scanGen;   /* a newer loop retires this one, so two never run at once */
+    var G={gen:myGen,inflight:0,par:eng.parallel||1,track:false,t:null,reader:null,lastFrame:Date.now(),lastRead:Date.now()};
+    SCAN.cur=G;
     var schedule=function(){
       if(!scanning||myGen!==scanGen) return;
       if(cam.requestVideoFrameCallback) cam.requestVideoFrameCallback(pump);
@@ -1673,11 +1781,11 @@ function startScanning(){
     /* A worker pool decodes several camera frames at once: hand each new frame
        to a free worker and ask for the next frame straight away. Single-thread
        engines keep the old one-at-a-time loop. */
-    var par=eng.parallel||1, inflight=0;
+    var par=G.par;
     RX.threads=par; RX.decMs=0; RX.skip=0; RX.att=0; RX.fallback=false;
     function take(list){
       if(list) for(var i=0;i<list.length&&scanning;i++){
-        try{ handleFrame(list[i].text,list[i].w); }catch(e){}
+        try{ handleFrame(list[i].text,list[i].w); }catch(e){ readError(e); }
       }
     }
     /* Chrome and Edge stop drawing a minimised or hidden page, and the loop
@@ -1691,7 +1799,7 @@ function startScanning(){
       var src=cam.srcObject&&cam.srcObject.getVideoTracks()[0];
       if(!src||src.readyState!=="live") return false;
       var t, reader;
-      try{ t=src.clone(); reader=new MediaStreamTrackProcessor({track:t}).readable.getReader(); }
+      try{ t=src.clone(); reader=new MediaStreamTrackProcessor({track:t}).readable.getReader(); G.t=t; G.reader=reader; G.track=true; }
       catch(e){ try{ t&&t.stop(); }catch(e2){} return false; }
       (async function(){
         for(;;){
@@ -1700,20 +1808,26 @@ function startScanning(){
           try{ r=await reader.read(); }catch(e){ break; }
           if(r.done) break;
           var vf=r.value;
-          rxFrame();
-          if(inflight>=par) RX.skip++;
-          if(!scanning||myGen!==scanGen||inflight>=par){ vf.close(); continue; }
-          inflight++;
+          rxFrame(); G.lastFrame=Date.now(); SCAN.frames++;
+          if(G.inflight>=par) RX.skip++;
+          if(!scanning||myGen!==scanGen||G.inflight>=par){ vf.close(); continue; }
+          G.inflight++;
           var t0=performance.now();
-          createImageBitmap(vf).then(function(bm){
+          /* The frame used to be closed straight after createImageBitmap was
+             called. If that bitmap never arrived, its slot was never freed, and
+             once every slot was held each later frame was skipped: preview live,
+             page fine, reading stopped for good. Now the frame is closed once its
+             bitmap exists, and every read has a deadline. */
+          guardRead((function(vf){ return createImageBitmap(vf).then(function(bm){
+            try{ vf.close(); }catch(e){}
             return Promise.resolve().then(function(){ return eng.read(bm,rCanvas,rCtx); })
               .then(function(l){ try{ bm.close(); }catch(e){} return l; },function(){ try{ bm.close(); }catch(e){} return null; });
-          },function(){ return null; }).then(function(list){
-            inflight--;
+          },function(){ try{ vf.close(); }catch(e){} return null; }); })(vf),
+          function(){ try{ vf.close(); }catch(e){} }).then(function(list){
+            G.inflight--; G.lastRead=Date.now(); SCAN.reads++; if(list) SCAN.hits+=list.length;
             rxDecoded(performance.now()-t0,list?list.length:0);
             if(scanning&&myGen===scanGen) take(list);
           });
-          vf.close();
         }
         try{ reader.cancel(); }catch(e){}
         try{ t.stop(); }catch(e){}
@@ -1726,21 +1840,22 @@ function startScanning(){
       if(!scanning||myGen!==scanGen) return;
       RX.fallback=true;
       rxFrame();
-      if(inflight>=par){ RX.skip++; schedule(); return; }
-      inflight++;
+      if(G.inflight>=par){ RX.skip++; schedule(); return; }
+      G.inflight++;
       var rd, t0=performance.now();
-      try{ rd=eng.read(cam,rCanvas,rCtx); }catch(e){ rd=Promise.resolve(null); }
+      G.lastFrame=Date.now(); SCAN.frames++;
+      try{ rd=guardRead(eng.read(cam,rCanvas,rCtx)); }catch(e){ rd=Promise.resolve(null); }
       var ahead=par>1;
       if(ahead) schedule();
       rd.then(function(list){
-        inflight--;
+        G.inflight--; G.lastRead=Date.now(); SCAN.reads++; if(list) SCAN.hits+=list.length;
         rxDecoded(performance.now()-t0,list?list.length:0);
         if(!scanning||myGen!==scanGen) return;   /* a frame still in flight when the transfer finished or the camera stopped */
         /* One bad code must never end the scan loop: an exception here used to
            skip schedule() and the camera would sit there reading nothing. */
         take(list);
         if(!ahead) schedule();
-      },function(){ inflight--; if(!ahead) schedule(); });
+      },function(){ G.inflight--; if(!ahead) schedule(); });
     };
     if(typeof MediaStreamTrackProcessor==="function"&&trackLoop()){
       $("camNote").textContent+=" Keeps reading while the window is minimised.";
@@ -1778,7 +1893,7 @@ function modulesFor(text,eccIdx){
    cost is about the size of the file per unfinished transfer. */
 var RS={ok:typeof indexedDB!=="undefined",db:null,key:null,seq:0,codes:0,bytes:0,buf:[],bufB:0,last:0,full:false,
   replayDec:null,chain:Promise.resolve(),info:null};
-var RS_BATCH=2<<20, RS_EVERY=3000;
+var RS_BATCH=512<<10, RS_EVERY=3000;   /* small batches: large buffers were the first thing to fail when memory ran short */
 function rsOpen(){
   if(RS.db) return Promise.resolve(RS.db);
   return new Promise(function(res,rej){
@@ -1965,6 +2080,7 @@ function handleFrame(txt,codeW){
     rsFlush();
     recvKey=key; recvSession=h.session; recvFlags=h.flags; recvBs=h.blockSize;
     sessModules=modulesFor(txt,(h.flags>>2)&3); ppmEma=0;
+    if(dec&&!dec.isDone()){ try{ dec.release(); }catch(e){} }
     dec=LW.makeDecoder(h.session,h.length,h.blockSize);
     readCount=0; lastPct=-1; result=null; rateWin=[];
     RX.u=[]; RX.d=[]; RX.pf=[]; adviceT0=0; adviceAt=0; adviceSkip=[RX.skip,RX.att]; $("rAdvice").textContent="Watching how this setup reads the codes…";
@@ -1976,7 +2092,7 @@ function handleFrame(txt,codeW){
     drawAck(); startAckClock();
     rsBegin(key,h,dec);
   }
-  if(RS.replayDec===dec) return;   /* saved codes are being replayed; live ones come round again */
+  if(RS.replayDec===dec){ SCAN.drops.replay=(SCAN.drops.replay||0)+1; return; }   /* saved codes are being replayed; live ones come round again */
   if(codeW&&sessModules){
     var ppm=codeW/sessModules;
     ppmEma=ppmEma?ppmEma*0.8+ppm*0.2:ppm;
@@ -1989,7 +2105,7 @@ function handleFrame(txt,codeW){
   if(pushed){ RX.u.push([tNow,h.seed]); while(RX.u.length&&tNow-RX.u[0][0]>8000) RX.u.shift(); }
   else { RX.d.push(tNow); while(RX.d.length&&tNow-RX.d[0]>8000) RX.d.shift(); }
   if(pushed){
-    readCount++;
+    readCount++; SCAN.accepted++;
     rsLog(bytes);
     var nowMs=Date.now();
     rateWin.push(nowMs);
@@ -2217,6 +2333,8 @@ function rateNow(){
 function paint(){
   if(!dec) return;
   $("rGot").textContent=dec.solvedCount+" / "+dec.K;
+  if(activeEngine&&activeEngine.live){ var rs=activeEngine.restarts();
+    $("rEng").textContent=ENGINE_LABEL[activeEngine.kind]+" · "+activeEngine.live()+" of "+activeEngine.threads+" threads"+(rs?" · "+rs+" restarted":""); }
   $("rRead").textContent=readCount;
   var r=rateNow();
   $("rFps").textContent=r?r.toFixed(1)+"/s":"—";

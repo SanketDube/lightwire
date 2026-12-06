@@ -235,12 +235,20 @@ function makeDecoder(session, length, blockSize) {
        pending mix, and one linked list of mixes per block index;
      - the result is read out block by block (partAt), so no second full-size
        buffer is ever built. */
-  var SB = Math.max(1, Math.floor((16 << 20) / bs));
+  /* Slabs stay under 1 MB. A field run on Windows/Edge reached a state where the
+     tab could not get ANY ArrayBuffer of 8 MB or more while 1 MB still worked;
+     every 16 MB slab then failed and reading stopped. Small slabs come from the
+     allocator's ordinary buckets and keep working there. */
+  var SB = Math.max(1, Math.floor((768 << 10) / bs));
   var slabs = [], slabs32 = [], nextSlot = 0, freeSlots = [];
   function allocSlot() {
     if (freeSlots.length) return freeSlots.pop();
-    var s = nextSlot++, k = (s / SB) | 0;
-    if (k === slabs.length) { var sl = new Uint8Array(SB * bs); slabs.push(sl); slabs32.push(words ? new Uint32Array(sl.buffer) : null); }
+    var s = nextSlot, k = (s / SB) | 0;
+    if (k === slabs.length) {   /* allocate first: a refusal leaves the decoder unchanged */
+      var sl = new Uint8Array(SB * bs), w32 = words ? new Uint32Array(sl.buffer) : null;
+      slabs.push(sl); slabs32.push(w32);
+    }
+    nextSlot++;
     return s;
   }
   function view(s) { var o = (s % SB) * bs; return slabs[(s / SB) | 0].subarray(o, o + bs); }
@@ -366,9 +374,9 @@ function makeDecoder(session, length, blockSize) {
       var h = parseHeader(bytes);
       if (!h || h.session !== session || h.length !== length || h.blockSize !== blockSize) return false;
       if (seenSeeds.has(h.seed)) return false;
+      var s = allocSlot();          /* may throw when memory is short: nothing changed yet */
       seenSeeds.add(h.seed);
       var idxArr = pickIndices(h.seed, K, cum);
-      var s = allocSlot();
       view(s).set(bytes.subarray(HEADER, HEADER + bs));
       var un = [];
       for (var j = 0; j < idxArr.length; j++) {
