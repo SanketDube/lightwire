@@ -14,7 +14,8 @@ function fileRange(o,n,out,at){ while(n>0){ const p=Math.floor(o/PG),off=o%PG,t=
 // container header (as buildContainer): 4-byte meta length + meta JSON, then the file
 let crc=0xFFFFFFFF; const sha=crypto.createHash('sha256');
 for(let o=0;o<N;o+=1<<20){ const n=Math.min(1<<20,N-o),b=new Uint8Array(n); fileRange(o,n,b,0); crc=LW.crc32Update(crc,b); sha.update(b); }
-const meta=new TextEncoder().encode(JSON.stringify({n:'memtest.bin',t:'application/octet-stream',s:N,c:(crc^0xFFFFFFFF)>>>0,h:sha.digest('hex')}));
+const meta0={n:'memtest.bin',t:'application/octet-stream',s:N,c:(crc^0xFFFFFFFF)>>>0,h:sha.digest('hex')};
+const meta=new TextEncoder().encode(JSON.stringify(meta0));
 const H=4+meta.length, hdr=new Uint8Array(H); hdr[0]=meta.length>>>24;hdr[1]=meta.length>>>16;hdr[2]=meta.length>>>8;hdr[3]=meta.length; hdr.set(meta,4);
 const L=H+N, K=Math.ceil(L/BS), cum=LW.solitonTable(K), SID=0x7E57AB1E;
 function block(i,out){ out.fill(0); let o=i*BS,n=Math.min(BS,L-o),at=0;
@@ -27,13 +28,13 @@ function frame(seed){ const idx=LW.pickIndices(seed,K,cum), f=new Uint8Array(16+
   for(const i of idx){ block(i,tmp); for(let j=0;j<BS;j++) p[j]^=tmp[j]; } return LW.base45Encode(f); }
 (async()=>{
   const srv=await serve(process.env.LW_DIR?require('path').resolve(process.env.LW_DIR):require('path').join(__dirname,'..','src'),8140);
-  const br=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,channel:process.env.CHROME_PATH?undefined:'chrome',args:['--no-sandbox','--disable-dev-shm-usage']});
+  const br=await chromium.launch({downloadsPath:require('os').tmpdir(),executablePath:process.env.CHROME_PATH||undefined,channel:process.env.CHROME_PATH?undefined:'chrome',args:['--no-sandbox','--disable-dev-shm-usage']});
   const bcdp=await br.newBrowserCDPSession();
   const byType={};
   async function chromeMB(){ const {processInfo}=await bcdp.send('SystemInfo.getProcessInfo'); let kb=0; const now={};
     for(const pi of processInfo){ try{ const m=fs.readFileSync('/proc/'+pi.id+'/status','utf8').match(/VmRSS:\s+(\d+)/); if(m){ kb+=+m[1]; now[pi.type]=(now[pi.type]||0)+ +m[1]/1024; } }catch(e){} }
     for(const t in now) byType[t]=Math.max(byType[t]||0,now[t]|0); return kb/1024; }
-  const p=await br.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('dialog',d=>d.accept());
+  const p=await br.newPage({acceptDownloads:true}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('dialog',d=>d.accept());
   await p.goto('http://127.0.0.1:8140/'+page_); await p.click('#tabRecv');
   if(process.env.MEM_LIMIT) await p.evaluate(LIM=>{ for(const n of ['Uint8Array','Uint32Array','Int32Array','Uint8ClampedArray','ArrayBuffer']){ const T=window[n];
       window[n]=new Proxy(T,{construct(t,a,nt){ const b=typeof a[0]==='number'?a[0]*(t.BYTES_PER_ELEMENT||1):0; if(b>=LIM){ window.__refused=(window.__refused||0)+1; window.__refusedMax=Math.max(window.__refusedMax||0,b); throw new RangeError('Array buffer allocation failed'); } return Reflect.construct(t,a,nt); }}); } },+process.env.MEM_LIMIT);
@@ -60,6 +61,18 @@ function frame(seed){ const idx=LW.pickIndices(seed,K,cum), f=new Uint8Array(16+
     ` -> ${(((peakCheck-base))/MB).toFixed(2)}x the file | codes ${seed-1} (${((seed-1)/K).toFixed(3)}x K) | receive ${tDec|0}s check ${((Date.now()-t1)/1000)|0}s | result: ${state||'TIMEOUT'} "${msg}"`);
   if(process.env.MEM_LIMIT) console.log('  refused allocations:',await p.evaluate(()=>window.__refused||0),'largest refused',await p.evaluate(()=>((window.__refusedMax||0)/1048576).toFixed(1)),'MB; status:',await p.evaluate(()=>((document.getElementById('rDiag')||{}).textContent||'').slice(-110)));
   console.log('  peak by process type (MB):',JSON.stringify(byType),'page JS heap peak',heapPeak,'MB',process.env.NO_RESUME?'(resume store OFF)':'');
+  if(process.env.SAVE&&state==='done'){
+    /* press Save like a user; the download must arrive whole, named, and the link must stay usable */
+    const dlP=p.waitForEvent('download',{timeout:120000});
+    await p.click('#save');
+    const dl=await dlP;
+    await p.waitForTimeout(5000);
+    const alive=await p.evaluate(async()=>{ const r=window.__result&&window.__result(); const u=r&&r.url; if(!u) return 'no link kept (released)'; try{ const b=await (await fetch(u)).blob(); return 'still usable after 5 s ('+b.size+' bytes)'; }catch(e){ return 'released: '+e.message; } });
+    const out=require('path').join(require('os').tmpdir(),'lw-saved-'+Date.now()); await dl.saveAs(out);
+    const st=fs.statSync(out), h=crypto.createHash('sha256').update(fs.readFileSync(out)).digest('hex');
+    console.log('  save: name "'+dl.suggestedFilename()+'", '+st.size+' bytes, sha256 '+(h===meta0.h?'matches':'DIFFERS')+'; link '+alive+(await dl.failure()?' FAILURE '+(await dl.failure()):''));
+    fs.unlinkSync(out);
+  }
   if(errs.length) console.log('page errors:',errs.slice(0,3));
   await br.close(); srv.close();
 })();

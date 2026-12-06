@@ -118,7 +118,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.6</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.7</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -2764,7 +2764,7 @@ function acceptPacket(bytes,h,txt,codeW){
     sessModules=txt?modulesFor(txt,(h.flags>>2)&3):0; ppmEma=0;
     if(dec&&!dec.isDone()){ try{ dec.release(); }catch(e){} }
     dec=LW.makeDecoder(h.session,h.length,h.blockSize);
-    readCount=0; lastPct=-1; result=null; rateWin=[];
+    readCount=0; lastPct=-1; dropResultUrl(); result=null; rateWin=[];
     RX.u=[]; RX.d=[]; RX.pf=[]; adviceT0=0; adviceAt=0; adviceSkip=[RX.skip,RX.att]; $("rAdvice").textContent="Watching how this setup reads the codes…";
     $("progPanel").classList.remove("hidden");
     $("donePanel").classList.add("hidden");
@@ -3308,7 +3308,8 @@ async function buildResult(my){
   rsDone();
   if(!out.ok){ fail("Every block arrived, but the checksum does not match. Send it again."); return; }
   if(out.shaOk===false){ fail("The checksum passed, but the file's fingerprint does not match the sender's. It was not saved. Send it again."); return; }
-  result={meta:out.meta,blob:out.blob,crcs:out.crcs,zip:null};
+  dropResultUrl();
+  result={meta:out.meta,blob:out.blob,crcs:out.crcs,zip:null,url:null};
   resetDoneUI();
   $("donePanel").classList.remove("hidden"); $("donePanel").classList.add("done");
   $("doneTitle").textContent="Complete — checksum verified";
@@ -3497,17 +3498,28 @@ async function saveOut(){
   }
   saveResult();
 }
+/* The download link lives as long as the received file. It used to be revoked
+   2 s after the click: the browser reads a big file for longer than that, so
+   the download was cut off ("Couldn't download - Network issue" in Edge, saved
+   under the link's ID instead of the file name) and pressing Save again failed
+   the same way. Now the link is released only when the next transfer replaces
+   this result or the page closes. */
 function saveResult(){
   if(!result) return;
+  if(!result.url) result.url=URL.createObjectURL(result.meta.f?makeZip(result):result.blob);
   var a=document.createElement("a");
-  a.href=URL.createObjectURL(result.meta.f?makeZip(result):result.blob); a.download=result.meta.n;
+  a.href=result.url; a.download=result.meta.n;
   document.body.appendChild(a); a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},2000);
+  setTimeout(function(){ a.remove(); },1000);
 }
+function dropResultUrl(){
+  if(result&&result.url){ try{ URL.revokeObjectURL(result.url); }catch(e){} result.url=null; }
+}
+window.addEventListener("pagehide",dropResultUrl);
 $("save").onclick=saveResult;
 $("again").onclick=function(){
   if(dec){ try{ dec.release(); }catch(e){} }
-  dec=null; recvSession=0; recvFlags=0; result=null; readCount=0; rateWin=[];
+  dec=null; recvSession=0; recvFlags=0; dropResultUrl(); result=null; readCount=0; rateWin=[];
   resetDoneUI();
   $("donePanel").classList.add("hidden");
   $("progPanel").classList.add("hidden");
