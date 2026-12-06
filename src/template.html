@@ -91,6 +91,10 @@ video{width:100%;max-width:300px;border:1px solid var(--line);border-radius:2px;
 .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s linear}
 .bar.tall{height:12px;border-radius:2px}
 .covlabel b{font-size:13px}
+#pxCanvas{display:block;width:100%;max-width:640px;aspect-ratio:16/9;background:#808080;cursor:zoom-in;border:1px solid var(--line)}
+#pxCanvas:fullscreen{width:100vw;height:100vh;max-width:none;aspect-ratio:auto;border:0;cursor:none;background:#808080}
+#pxChecklist{margin:10px 0 0;padding-left:18px}
+#pxChecklist li{margin:3px 0}
 table.cal{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;margin-top:14px}
 table.cal th{text-align:left;font-weight:400;font-size:9px;letter-spacing:.14em;text-transform:uppercase;
   color:var(--dim);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -114,7 +118,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.5</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.6</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -173,6 +177,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <div class="card" id="qrCard" role="button" tabindex="0" title="Click for fullscreen" aria-label="QR codes — click for fullscreen">
         <div class="qgrid" id="qrGrid"></div>
       </div>
+      <canvas id="pxCanvas" class="hidden" tabindex="0" role="button" title="Click for fullscreen" aria-label="Capture-card frames — click for fullscreen"></canvas>
       <div class="row">
         <button id="pause">Pause</button>
         <button id="stop">Change file</button>
@@ -191,6 +196,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <div class="cell"><dt>Receiver</dt><dd id="sAck" class="hi sm">not watching</dd></div>
     </dl>
     <p class="verdict hidden" id="paintWarn" style="margin:12px 0 0"></p>
+    <p class="verdict hidden" id="pxScreenNote" style="margin:12px 0 0"></p>
     <p class="note" id="sNote">Every code is a fresh random mix of the file's blocks, so the receiver can join late, miss codes, and still finish. Click the codes for fullscreen.</p>
   </div>
 
@@ -229,6 +235,52 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
     </div>
     <p class="note">Speed = codes on screen × swaps per second × bytes per code. Watch the receiver's measured KB/s and step up until it stops climbing: the camera is the limit, not the screen. Grid mode needs the receiver's built-in scanner (Chrome or Edge). Bigger codes need the camera closer and sharper.</p>
   </div>
+  <div class="panel" id="pxPanel">
+    <h2>Capture card <span class="tag">experimental</span></h2>
+    <label class="check" for="pxOn"><input type="checkbox" id="pxOn"> Send through an HDMI capture card instead of QR codes</label>
+    <div id="pxOpts" class="hidden">
+      <p class="note">For when this computer's HDMI output goes into a capture card plugged into the receiving computer. Instead of QR codes it paints full-screen frames of grey cells, read pixel by pixel; the file, fountain code and checks are the same. Tick <b>Capture card</b> on the receiver too.</p>
+      <div class="knobs">
+        <div class="knob">
+          <label for="pxDensity">Density</label>
+          <select id="pxDensity">
+            <option value="2,2">2×2 cells · 2 bits — fastest, needs an exact 1:1 link</option>
+            <option value="2,1">2×2 cells · 1 bit</option>
+            <option value="3,2" selected>3×3 cells · 2 bits — recommended start</option>
+            <option value="3,1">3×3 cells · 1 bit</option>
+            <option value="4,2">4×4 cells · 2 bits</option>
+            <option value="4,1">4×4 cells · 1 bit — most robust</option>
+          </select>
+        </div>
+        <div class="knob">
+          <label for="pxParity">Error correction</label>
+          <select id="pxParity">
+            <option value="8">Light — 8 parity bytes per 255</option>
+            <option value="16" selected>Normal — 16 per 255</option>
+            <option value="32">Strong — 32 per 255</option>
+          </select>
+        </div>
+        <div class="knob">
+          <label for="pxRate">Frames per second</label>
+          <select id="pxRate">
+            <option value="30" selected>30 — safe at 60 Hz</option>
+            <option value="60">60 — only if the self-test shows clean 60/60</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="pxTest">Run capture self-test</button>
+        <span class="note" style="margin:0">Cycles through every density with known test frames for about a minute; the receiver measures this exact card, cable and screen and recommends a setting.</span>
+      </div>
+      <ul class="note" id="pxChecklist">
+        <li>Extend the desktop to the capture card's display (not Duplicate), set it to <b>1920×1080</b>, <b>100% scaling</b>, 60 Hz.</li>
+        <li>Graphics settings for that display: RGB, full range if offered; HDR, Night light, vibrance and sharpening off.</li>
+        <li>Plug the card into a <b>USB 3</b> port (blue, or SS). On USB 2 it sends compressed video and fine cells break.</li>
+        <li>No splitter or adapter in between. Drag this window onto that display, then click the grey box for full screen.</li>
+      </ul>
+      <p class="note">Use it for transfers you are authorised to make. Organisations can treat screen capture as a way data leaves a machine, so on a managed computer it may break your acceptable-use policy. It is not a one-way link: HDMI carries signals back to the sender. The frames are full-screen flicker on the capture display, so don't watch that screen if flashing images bother you.</p>
+    </div>
+  </div>
 </section>
 
 <!-- ============ RECEIVE ============ -->
@@ -251,6 +303,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <select id="camSel" class="hidden"></select>
       <button id="stopCam" class="hidden">Stop</button>
     </div>
+    <label class="check" for="pxRecvOn" style="margin-top:10px"><input type="checkbox" id="pxRecvOn"> Capture card <span class="tag">experimental</span> — read grey-cell frames from an HDMI capture card instead of QR codes</label>
     <div class="row hidden" id="storeRow" style="margin-top:10px">
       <button id="storeBtn">Saved progress</button>
       <span class="note" id="storeNote" style="margin:0"></span>
@@ -271,6 +324,20 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
       <label for="focus">Focus <b id="focusV">auto</b></label>
       <label class="check"><input type="checkbox" id="focusLock"> Lock focus (stops autofocus hunting)</label>
       <input type="range" id="focus" disabled style="margin-top:6px">
+    </div>
+  </div>
+
+  <div class="panel hidden" id="pxRxPanel">
+    <h2>Capture link</h2>
+    <p id="pxLive" style="margin:0;font-family:var(--mono);font-size:12px;line-height:1.7">Waiting for frames…</p>
+    <div id="pxTestBox" class="hidden">
+      <div class="scrollx"><table class="cal" id="pxTable"></table></div>
+      <p class="verdict hidden" id="pxVerdict"></p>
+      <div class="row" style="margin-top:12px">
+        <button id="pxReport">Download report</button>
+        <button id="pxReset">Start over</button>
+      </div>
+      <p class="note">The report is a small JSON file: what this card, cable and screen did at each density. Nothing in it identifies your file.</p>
     </div>
   </div>
 
@@ -641,9 +708,13 @@ function getEngine(){
   });
   return enginePromise;
 }
-function openCamera(video,deviceId,facing){
+function openCamera(video,deviceId,facing,capture){
   var c=deviceId?{deviceId:{exact:deviceId}}:{facingMode:facing||"environment"};
   c.width={ideal:1920}; c.height={ideal:1080}; c.frameRate={ideal:30};
+  /* capture card: its native 1080p60 mode, unscaled. Chrome ranks raw YUV
+     above MJPEG for an exact size, and resizeMode none stops the browser
+     scaling or cropping frames itself. */
+  if(capture){ c.frameRate={ideal:60}; c.resizeMode={ideal:"none"}; }
   return navigator.mediaDevices.getUserMedia({video:c,audio:false}).then(function(st){
     video.srcObject=st; video.classList.remove("hidden");
     return video.play().then(function(){return st});
@@ -1401,6 +1472,8 @@ function gzipFor(m){
 /* ----- start / restart the stream ----- */
 var SNOTE_DEFAULT=$("sNote").textContent;
 function begin(){
+  if(pxWant()){ if(sendTimer){ clearInterval(sendTimer); sendTimer=null; } enc=null; pxBeginFile(); return; }
+  pxStop();
   var my=++beginToken;
   var m=fileMeta; if(!m) return;
   if(sendTimer){clearInterval(sendTimer);sendTimer=null;}
@@ -1525,7 +1598,7 @@ function stopSender(){
   if(calActive&&calFull){ leaveFull(); }
   calActive=false; calRung=0; calAiming=false; calHeld=false; calFull=false;
   enc=null; fileMeta=null; frameQ=[]; pendingGen=0; rHold=new Map();
-  dropWorkers();
+  dropWorkers(); pxStop();
   stopWatching(); releaseAwake("s");
 }
 
@@ -1629,6 +1702,282 @@ function stopWatching(){
   $("sAck").textContent="not watching";
 }
 
+/* ================= CAPTURE-CARD SENDER (experimental) =================
+   Full-screen frames of grey cells for an HDMI capture card (see the PX
+   codec in core.js and docs/CAPTURE.md). The codes are the same LT packets
+   the QR path sends, one per band, so the receiver's decoder, resume and
+   checks are untouched.
+   - Frames are built in workers (Reed-Solomon, cells, header) and handed back
+     as one W x H luma buffer each, recycled, so painting never allocates.
+   - The page uploads that buffer to a WebGL2 R8 texture and draws it 1:1:
+     one texel per device pixel. The canvas is sized from its device-pixel
+     box, so a fractional zoom cannot smear the cells. 2D canvas fallback.
+   - Frames are painted only while the canvas is full screen, so the frame
+     size is the capture display's size and nothing else.
+   - Self-test: no file; it cycles through every density with test frames
+     the receiver can rebuild, so it measures raw errors per density. */
+var PXR=[{c:4,b:1},{c:4,b:2},{c:3,b:1},{c:3,b:2},{c:2,b:1},{c:2,b:2}];
+var PX_RUNG_MS=10000, PX_QUEUE=3;
+var px={active:false,mode:0,W:0,H:0,lay:null,key:"",enc:null,payload:null,seq:0,seed:1,gen:0,
+  ready:[],spare:[],workers:[],raf:0,lastT:0,shown:0,rung:0,rungT0:0,gl:null,ctx2d:null,strip:null,tex:0,texW:0,texH:0,T0:0,shownBase:0};
+var pxCanvas=$("pxCanvas");
+$("pxOn").onchange=function(){
+  $("pxOpts").classList.toggle("hidden",!this.checked);
+  if(fileMeta&&(enc||px.active)){ stopStreams(); begin(); }
+};
+function pxWant(){ return $("pxOn").checked; }
+var PXS_TAIL=[
+"var tpl=null,tkey='',coded=null,msg=null,cw=new Uint8Array(255);",
+"onmessage=function(ev){var m=ev.data;",
+" var lay=LW.PX.layout(m.W,m.H,m.c,m.b,m.nsym,m.nb),key=[m.W,m.H,m.c,m.b,m.nsym,m.nb,m.mode].join();",
+" if(key!==tkey){tkey=key;tpl=LW.PX.makeTemplate(lay,m.mode===1);coded=new Uint8Array(lay.coded);msg=new Uint8Array(lay.msgMax);}",
+" var Y=(m.buf&&m.buf.byteLength===m.W*m.H)?new Uint8Array(m.buf):new Uint8Array(m.W*m.H);",
+" Y.set(tpl);",
+" LW.PX.paintHeader(Y,m.W,LW.PX.headerBytes({W:m.W,H:m.H,c:m.c,b:m.b,nsym:m.nsym,nb:m.nb,mode:m.mode,rung:m.rung,seq:m.seq}));",
+" for(var band=0;band<lay.nb;band++){",
+"  var pk=m.mode===1?LW.PX.testPacket(lay,m.seq,band):new Uint8Array(m.packets[band]);",
+"  LW.PX.encodeBand(lay,LW.PX.buildMessage(m.seq,band,pk,msg),band,coded,cw);",
+"  LW.PX.paintBand(Y,lay,band,coded);",
+" }",
+" postMessage({gen:m.gen,seq:m.seq,W:m.W,H:m.H,nb:lay.nb,buf:Y.buffer},[Y.buffer]);",
+"};"].join("\n");
+var pxWorkerUrl=null;
+function pxBootWorkers(){
+  if(px.workers.length) return;
+  if(!pxWorkerUrl) pxWorkerUrl=URL.createObjectURL(new Blob([LIBSRC+"\n"+PXS_TAIL],{type:"text/javascript"}));
+  var n=Math.min(3,Math.max(2,(navigator.hardwareConcurrency||2)-1));
+  for(var i=0;i<n;i++) pxNewWorker();
+}
+function pxNewWorker(){
+  var slot={w:new Worker(pxWorkerUrl),busy:false,t0:0};
+  slot.w.onmessage=function(ev){
+    var m=ev.data; slot.busy=false;
+    if(m.gen!==px.gen||m.W!==px.W||m.H!==px.H){ return; }
+    px.ready.push(m);
+  };
+  slot.w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); pxReplace(slot); };
+  px.workers.push(slot);
+  return slot;
+}
+function pxReplace(slot){
+  try{ slot.w.terminate(); }catch(e){}
+  var k=px.workers.indexOf(slot); if(k>=0) px.workers.splice(k,1);
+  if(px.active) pxNewWorker();
+}
+/* a frame worker that has not answered for 4 s is replaced, like the QR workers */
+setInterval(function(){
+  var now=Date.now();
+  px.workers.slice().forEach(function(sl){ if(sl.busy&&now-sl.t0>4000) pxReplace(sl); });
+},1000);
+
+/* ---- drawing: WebGL2, one texel per device pixel ---- */
+function pxGL(){
+  if(px.gl!==null) return px.gl;
+  var gl=null;
+  try{ gl=pxCanvas.getContext("webgl2",{antialias:false,alpha:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:false}); }catch(e){ gl=null; }
+  if(!gl){ px.gl=false; return false; }
+  function sh(type,src){ var o=gl.createShader(type); gl.shaderSource(o,src); gl.compileShader(o); return o; }
+  var pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,"#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}"));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,"#version 300 es\nprecision highp float;uniform highp sampler2D t;uniform int H;out vec4 o;void main(){ivec2 q=ivec2(gl_FragCoord.xy);q.y=H-1-q.y;float v=texelFetch(t,q,0).r;o=vec4(v,v,v,1.0);}"));
+  gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){ px.gl=false; return false; }
+  gl.useProgram(pr);
+  px.uH=gl.getUniformLocation(pr,"H");
+  px.tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,px.tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  px.gl=gl; return gl;
+}
+function pxDraw(f){
+  var Y=new Uint8Array(f.buf), W=f.W, H=f.H, gl=pxGL();
+  if(gl){
+    if(px.texW!==W||px.texH!==H){ gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,W,H,0,gl.RED,gl.UNSIGNED_BYTE,Y); px.texW=W; px.texH=H; }
+    else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,W,H,gl.RED,gl.UNSIGNED_BYTE,Y);
+    gl.viewport(0,0,W,H); gl.uniform1i(px.uH,H); gl.drawArrays(gl.TRIANGLES,0,3);
+    return;
+  }
+  /* 2D fallback, in strips: a whole-frame ImageData would be an 8 MB buffer */
+  if(!px.ctx2d) px.ctx2d=pxCanvas.getContext("2d");
+  var SH=32;
+  if(!px.strip||px.strip.width!==W) px.strip=new ImageData(W,SH);
+  var d=px.strip.data;
+  for(var y0=0;y0<H;y0+=SH){
+    var n=Math.min(SH,H-y0);
+    for(var i=0,j=y0*W;i<n*W;i++,j++){ var v=Y[j]; d[4*i]=v; d[4*i+1]=v; d[4*i+2]=v; d[4*i+3]=255; }
+    px.ctx2d.putImageData(px.strip,0,y0,0,0,W,n);
+  }
+}
+function pxClear(){
+  var gl=pxGL();
+  if(gl){ gl.viewport(0,0,pxCanvas.width,pxCanvas.height); gl.clearColor(0.5,0.5,0.5,1); gl.clear(gl.COLOR_BUFFER_BIT); px.texW=0; }
+  else { var c=pxCanvas.getContext("2d"); c.fillStyle="#808080"; c.fillRect(0,0,pxCanvas.width,pxCanvas.height); }
+}
+/* the canvas backing store follows its exact device-pixel box */
+function pxSize(w,h){
+  w=Math.round(w); h=Math.round(h);
+  if(w===pxCanvas.width&&h===pxCanvas.height) return;
+  pxCanvas.width=w; pxCanvas.height=h; px.texW=0;
+  if(px.active){ px.lay=null; pxClear(); }
+}
+if(typeof ResizeObserver==="function"){
+  try{
+    new ResizeObserver(function(es){
+      var e=es[es.length-1], b=e.devicePixelContentBoxSize&&e.devicePixelContentBoxSize[0];
+      if(b) pxSize(b.inlineSize,b.blockSize);
+      else pxSize(e.contentRect.width*(window.devicePixelRatio||1),e.contentRect.height*(window.devicePixelRatio||1));
+    }).observe(pxCanvas,{box:"device-pixel-content-box"});
+  }catch(e){
+    new ResizeObserver(function(es){ var r=es[es.length-1].contentRect; pxSize(r.width*(window.devicePixelRatio||1),r.height*(window.devicePixelRatio||1)); }).observe(pxCanvas);
+  }
+}
+pxCanvas.onclick=function(){
+  if(document.fullscreenElement===pxCanvas) document.exitFullscreen().catch(function(){});
+  else if(pxCanvas.requestFullscreen) pxCanvas.requestFullscreen({navigationUI:"hide"}).catch(function(){});
+};
+pxCanvas.onkeydown=function(e){ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); pxCanvas.onclick(); } };
+
+/* ---- layout for the current screen and settings ---- */
+function pxConfigure(){
+  var W=pxCanvas.width, H=pxCanvas.height, r, nsym, want;
+  if(px.mode===1){ r=PXR[px.rung]; nsym=16; want=16384; }
+  else {
+    var cb=$("pxDensity").value.split(","); r={c:+cb[0],b:+cb[1]}; nsym=+$("pxParity").value;
+    want=Math.max(2048,Math.min(32768,Math.round(px.payload.payload.length/40000)));
+  }
+  if(W<640||H<360){ px.lay=null; return false; }
+  var nb=LW.PX.bandsFor(W,H,r.c,r.b,nsym,want), lay=LW.PX.layout(W,H,r.c,r.b,nsym,nb);
+  if(lay.bsMax<64){ px.lay=null; return false; }
+  var key=[W,H,r.c,r.b,nsym,nb,px.mode,px.rung].join(",");
+  if(key!==px.key){ px.key=key; px.gen++; px.ready=[]; }
+  px.W=W; px.H=H; px.lay=lay; px.c=r.c; px.b=r.b;
+  if(px.mode===0){
+    var bs=Math.min(lay.bsMax,65535);
+    if(!px.enc||px.enc.bs!==bs){
+      px.enc=LW.makeEncoder(px.payload.payload,bs,px.payload.session,px.payload.flags,px.payload.fmt);
+      px.enc.bs=bs;
+      px.seed=1+Math.floor(Math.random()*0x3FFFFFFF);
+    }
+    $("sK").textContent=px.enc.K;
+    $("sNom").textContent=fmt(lay.nb*bs*(+$("pxRate").value))+"/s";
+    $("sEta").textContent=Math.max(1,Math.ceil(px.enc.K/(lay.nb*(+$("pxRate").value))))+"s";
+  }
+  pxNote();
+  return true;
+}
+function pxNote(){
+  var el=$("pxScreenNote"), W=pxCanvas.width, H=pxCanvas.height, fs=document.fullscreenElement===pxCanvas;
+  var t;
+  if(!fs) t="Drag this window onto the capture card's display, then click the grey box for full screen. Frames are painted only in full screen.";
+  else if(W!==1920||H!==1080) t="Full screen is "+W+"×"+H+" device pixels. A 1080p capture card needs exactly 1920×1080: set that display to 1920×1080 at 100% scaling, or the receiver will see scaled cells.";
+  else t=(px.mode===1?"Self-test: "+PXR[px.rung].c+"×"+PXR[px.rung].c+" cells · "+PXR[px.rung].b+(PXR[px.rung].b>1?" bits":" bit")+" ("+(px.rung+1)+" of "+PXR.length+")":
+      "Sending "+px.c+"×"+px.c+" cells · "+px.b+(px.b>1?" bits":" bit")+", "+(px.lay?px.lay.nb:0)+" codes per frame")+" at 1920×1080. Press Esc to leave full screen.";
+  if(el.textContent!==t) el.textContent=t;
+  el.classList.remove("hidden");
+}
+document.addEventListener("fullscreenchange",function(){ if(px.active){ px.lay=null; pxNote(); if(document.fullscreenElement!==pxCanvas) pxClear(); } });
+
+/* ---- the frame loop ---- */
+function pxPump(){
+  if(!px.lay) return;
+  var inflight=0; px.workers.forEach(function(s){ if(s.busy) inflight++; });
+  while(px.ready.length+inflight<PX_QUEUE){
+    var slot=null; for(var i=0;i<px.workers.length;i++) if(!px.workers[i].busy){ slot=px.workers[i]; break; }
+    if(!slot) return;
+    var lay=px.lay, m={gen:px.gen,W:px.W,H:px.H,c:px.c,b:px.b,nsym:lay.nsym,nb:lay.nb,mode:px.mode,rung:px.mode===1?px.rung+1:0,seq:(++px.seq)>>>0}, tr=[];
+    var sp=px.spare.pop(); if(sp&&sp.byteLength===px.W*px.H){ m.buf=sp; tr.push(sp); }
+    if(px.mode===0){
+      m.packets=[];
+      for(var b=0;b<lay.nb;b++){ var pk=px.enc.frame((px.seed++)>>>0); m.packets.push(pk.buffer); tr.push(pk.buffer); }
+    }
+    slot.busy=true; slot.t0=Date.now();
+    slot.w.postMessage(m,tr);
+    inflight++;
+  }
+}
+function pxLoop(t){
+  if(!px.active) return;
+  px.raf=requestAnimationFrame(pxLoop);
+  if(paused) return;
+  if(document.fullscreenElement!==pxCanvas){ return; }
+  var now=Date.now();
+  if(px.mode===1&&now-px.rungT0>PX_RUNG_MS){ px.rung=(px.rung+1)%PXR.length; px.rungT0=now; px.lay=null; }
+  if(!px.lay&&!pxConfigure()) return;
+  pxPump();
+  var interval=1000/(+$("pxRate").value);
+  if(px.ready.length&&t-px.lastT>=interval-4){
+    var f=px.ready.shift();
+    pxDraw(f);
+    px.spare.push(f.buf); if(px.spare.length>PX_QUEUE+1) px.spare.shift();
+    px.lastT=t; px.shown++;
+    sent+=f.nb;
+    if(px.shown%15===0) $("sSent").textContent=sent;
+  }
+}
+function pxStart(mode){
+  px.mode=mode; px.active=true; px.rung=0; px.rungT0=Date.now(); px.lay=null; px.key=""; px.ready=[]; px.shown=0; sent=0;
+  pxBootWorkers();
+  $("qrCard").classList.add("hidden");
+  pxCanvas.classList.remove("hidden");
+  $("pickPanel").classList.add("hidden");
+  $("sendPanel").classList.remove("hidden");
+  $("watch").classList.toggle("hidden",mode===1);
+  $("sNote").textContent=mode===1
+    ?"Capture self-test: test frames at every density, about 10 s each, round and round. Start the receiver in Capture card mode; its Capture link panel fills in a table and recommends a setting. Click Change file to stop."
+    :"Capture-card frames: each band is one fountain code with its own error correction, so a damaged band costs one code and nothing more. Click the grey box for full screen on the capture display.";
+  pxClear(); pxNote();
+  stayAwake("s");
+  cancelAnimationFrame(px.raf); px.raf=requestAnimationFrame(pxLoop);
+}
+function pxStop(){
+  if(!px.active) return;
+  px.active=false; cancelAnimationFrame(px.raf); px.ready=[]; px.enc=null; px.payload=null; px.gen++;
+  if(document.fullscreenElement===pxCanvas) document.exitFullscreen().catch(function(){});
+  pxCanvas.classList.add("hidden"); $("qrCard").classList.remove("hidden");
+  $("pxScreenNote").classList.add("hidden"); $("watch").classList.remove("hidden");
+  px.workers.forEach(function(s){ try{ s.w.terminate(); }catch(e){} }); px.workers=[];
+}
+/* stop whichever stream is running, before switching between QR and capture */
+function stopStreams(){
+  if(sendTimer){ clearInterval(sendTimer); sendTimer=null; }
+  beginToken++; genId++; enc=null; frameQ=[]; pendingGen=0; rHold=new Map(); dropWorkers();
+  pxStop();
+}
+$("pxTest").onclick=function(){
+  stopStreams();
+  $("sName").textContent="capture self-test"; $("sWire").textContent="—"; $("sK").textContent="—"; $("sHash").textContent="—";
+  $("sNom").textContent="—"; $("sEta").textContent="—";
+  pxStart(1);
+};
+/* a file in capture mode: the same container, gzip and transfer ID as the QR
+   path (so resume works the same way), with the block size the frame allows */
+function pxBeginFile(){
+  var my=++beginToken, m=fileMeta; if(!m) return;
+  var work=(m.gzWork||Promise.resolve()).then(function(){ return $("gz").checked?gzipFor(m):null; });
+  work.then(function(gz){
+    if(my!==beginToken) return;
+    var st=gz?{payload:gz,flags:LW.FLAG_GZ}:{payload:m.container,flags:0};
+    var session=LW.crc32(new TextEncoder().encode([m.sha,m.name,m.type,m.size,st.flags&LW.FLAG_GZ,st.payload.length,
+        LW.crc32(st.payload.subarray(0,Math.min(st.payload.length,(1<<20)+65536))),
+        LW.crc32(st.payload.subarray(Math.max(0,st.payload.length-65536)))].join("|")));
+    sessionId=session;
+    $("sHash").textContent=fp(m.sha);
+    $("sName").textContent=(m.count?m.count+" files · ":"")+(m.name.length>18?m.name.slice(0,16)+"…":m.name);
+    $("sWire").textContent=fmt(st.payload.length)+((st.flags&LW.FLAG_GZ)?" ↓gz":"");
+    $("pause").textContent="Pause"; paused=false;
+    pxStart(0);
+    px.payload={payload:st.payload,flags:st.flags,fmt:m.fmt||2,session:session};
+    px.enc=null; px.lay=null;
+  }).catch(function(e){
+    if(my!==beginToken) return;
+    alert("Could not prepare this file for sending"+(e&&e.message?": "+e.message:"")+".");
+  });
+}
+
 /* ================= RECEIVER ================= */
 var recvKey="",dec=null,recvSession=0,recvFlags=0,recvBs=600,scanning=false,camBusy=false,readCount=0,rateWin=[],lastPct=-1,result=null,ackClock=null,paintAt=0;
 var activeEngine=null,sessModules=0,ppmEma=0;
@@ -1647,7 +1996,7 @@ $("startCam").onclick=function(){
   if(camOpening||cam.srcObject) return;
   if(dec&&dec.isDone()){ try{ dec.release(); }catch(e){} dec=null; recvKey=""; }
   camOpening=true;
-  openCamera(cam,null,"environment").then(function(stream){
+  openCamera(cam,null,"environment",pxRxOn()).then(function(stream){
     camOpening=false;
     $("startCam").classList.add("hidden");
     $("stopCam").classList.remove("hidden");
@@ -1666,10 +2015,16 @@ $("startCam").onclick=function(){
       var curId=cur&&cur.getSettings?cur.getSettings().deviceId:"";
       if(curId) sel.value=curId;
       sel.classList.remove("hidden");
+      /* capture mode: switch to a device that names itself as a capture card */
+      if(pxRxOn()){
+        var capRe=/usb3? ?video|capture|hdmi|cam ?link|elgato|ms21|macrosilicon|uvc/i, cur2=vids.filter(function(d){return d.deviceId===curId})[0];
+        var pick=vids.filter(function(d){return capRe.test(d.label||"")})[0];
+        if(pick&&(!cur2||!capRe.test(cur2.label||""))){ sel.value=pick.deviceId; setTimeout(function(){ if(sel.onchange) sel.onchange(); },0); }
+      }
       sel.onchange=function(){
         var my=++camSwitch;
         closeCamera(cam);
-        openCamera(cam,sel.value).then(function(st){
+        openCamera(cam,sel.value,null,pxRxOn()).then(function(st){
           if(my!==camSwitch) return;               /* a newer choice owns the video now */
           if(!scanning){ closeCamera(cam); return; }  /* stopped while the camera was opening */
           initZoom(st);
@@ -1851,6 +2206,7 @@ setInterval(function(){
     +(SCAN.werr?" · frames not read "+SCAN.werr+" (last: "+SCAN.werrMsg+", "+Math.round((now-SCAN.werrAt)/1000)+" s ago)":"");
 },1000);
 function startScanning(){
+  if(pxRxOn()){ startPxScanning(); return; }
   getEngine().then(function(eng){
     activeEngine=eng;
     $("rEng").textContent=(ENGINE_LABEL[eng.kind]||eng.kind)+(eng.threads?" · "+eng.threads+" threads":"");
@@ -1981,6 +2337,216 @@ function modulesFor(text,eccIdx){
   }
   return 0;
 }
+/* ================= CAPTURE-CARD RECEIVER (experimental) =================
+   Camera frames from the capture card go straight to workers as VideoFrames.
+   Each worker copies the frame once into a buffer it keeps (the Y plane of
+   NV12/I420 as delivered; RGB frames in strips of under 1 MB), finds the
+   markers, reads every band and decodes it (see the PX codec in core.js).
+   Good bands come back as ordinary LT packets for acceptPacket(), the same
+   door QR codes go through. Test frames are scored instead: raw errors per
+   density, levels, noise, geometry, duplicates and torn frames. */
+var PXR_TAIL=[
+"var buf=null,strip=null,Yb=null,st={},n=0;",
+"function luma(vf){var f=vf.format||'',w=vf.visibleRect?vf.visibleRect.width:vf.displayWidth,h=vf.visibleRect?vf.visibleRect.height:vf.displayHeight;",
+" if(/^(I4|NV12)/.test(f)){var sz=vf.allocationSize();if(!buf||buf.byteLength<sz)buf=new Uint8Array(sz);",
+"  return vf.copyTo(buf).then(function(pl){return {Y:buf.subarray(pl[0].offset),w:w,h:h,s:pl[0].stride,f:f};});}",
+" var rows=Math.max(1,Math.floor((1<<20)/(w*4))),bgr=/^BGR/.test(f);",
+" if(!strip||strip.byteLength<rows*w*4)strip=new Uint8Array(rows*w*4);",
+" if(!Yb||Yb.byteLength<w*h)Yb=new Uint8Array(w*h);",
+" var y0=0,opts={format:'RGBA'};",
+" function next(){if(y0>=h)return Promise.resolve({Y:Yb,w:w,h:h,s:w,f:f||'RGBA'});",
+"  var nr=Math.min(rows,h-y0),o=bgr||/^RGB/.test(f)?{rect:{x:0,y:y0,width:w,height:nr}}:{rect:{x:0,y:y0,width:w,height:nr},format:'RGBA'};",
+"  return vf.copyTo(strip,o).then(function(){var R=bgr?2:0,B=bgr?0:2;for(var i=0,j=y0*w;i<nr*w;i++,j++){var k=4*i;Yb[j]=(77*strip[k+R]+150*strip[k+1]+29*strip[k+B])>>8;}y0+=nr;return next();});}",
+" return next();}",
+"onmessage=function(ev){var m=ev.data,vf=m.frame,t0=performance.now();",
+" if(m.relock)st.relock=true;",
+" luma(vf).then(function(L){vf.close();var t1=performance.now();",
+"  var r=LW.PX.decodeFrame(L.Y,L.w,L.h,L.s,st,{stats:true});",
+"  r.copyMs=t1-t0;r.ms=performance.now()-t1;r.fmt=L.f;r.w=L.w;r.h=L.h;var tr=[];",
+"  if(r.bands)r.bands.forEach(function(b){if(b.packet)tr.push(b.packet.buffer);});",
+"  postMessage(r,tr);",
+" },function(e){try{vf.close()}catch(e2){}postMessage({ok:false,why:'copy',err:String(e&&e.message||e)});});",
+"};"].join("\n");
+var pxRx={workers:[],url:null,frames:0,skip:0,res:0,copyMs:0,decMs:0,last:null,fails:{},seen:new Set(),seenQ:[],
+  win:{t:0,frames:0,res:0,uniq:0,bands:0,ok:0,fixed:0,bytes:0,torn:0},live:null,rungs:{},testOn:false,settings:null,label:""};
+function pxRxOn(){ return $("pxRecvOn").checked; }
+$("pxRecvOn").onchange=function(){
+  if(cam.srcObject){ $("camNote").textContent="Stop and start the camera to switch between QR codes and the capture card."; }
+};
+function pxRxBoot(){
+  if(pxRx.workers.length) return;
+  if(!pxRx.url) pxRx.url=URL.createObjectURL(new Blob([LIBSRC+"\n"+PXR_TAIL],{type:"text/javascript"}));
+  var n=Math.min(3,Math.max(2,(navigator.hardwareConcurrency||2)-1));
+  for(var i=0;i<n;i++) pxRxNew();
+}
+function pxRxNew(){
+  var s={w:new Worker(pxRx.url),busy:false,t0:0};
+  s.w.onmessage=function(ev){ s.busy=false; try{ pxRxResult(ev.data); }catch(e){ readError(e); } };
+  s.w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); pxRxReplace(s); };
+  pxRx.workers.push(s);
+}
+function pxRxReplace(s){
+  try{ s.w.terminate(); }catch(e){}
+  var k=pxRx.workers.indexOf(s); if(k>=0) pxRx.workers.splice(k,1);
+  if(scanning&&pxRxOn()) pxRxNew();
+}
+setInterval(function(){
+  var now=Date.now();
+  pxRx.workers.slice().forEach(function(s){ if(s.busy&&now-s.t0>5000) pxRxReplace(s); });
+  if(scanning&&pxRxOn()) pxRxPaint();
+},1000);
+function startPxScanning(){
+  var track=cam.srcObject&&cam.srcObject.getVideoTracks()[0];
+  if(!track) return;
+  scanning=true; SCAN.cur=null;
+  var myGen=++scanGen;
+  pxRxBoot();
+  pxRx.settings=track.getSettings?track.getSettings():{}; pxRx.label=track.label||"";
+  var s=pxRx.settings;
+  $("rEng").textContent="Capture card · "+pxRx.workers.length+" workers";
+  $("camNote").textContent="Reading capture-card frames"+(s.width?" at "+s.width+"×"+s.height+(s.frameRate?"@"+Math.round(s.frameRate):""):"")+
+    (pxRx.label?" from “"+pxRx.label+"”":"")+". Choose the capture card in the list if this is the wrong device.";
+  $("pxRxPanel").classList.remove("hidden");
+  pxRx.win.t=Date.now();
+  function send(vf){
+    pxRx.frames++; pxRx.win.frames++; rxFrame();
+    var slot=null; for(var i=0;i<pxRx.workers.length;i++) if(!pxRx.workers[i].busy){ slot=pxRx.workers[i]; break; }
+    if(!slot){ pxRx.skip++; vf.close(); return; }
+    slot.busy=true; slot.t0=Date.now();
+    try{ slot.w.postMessage({frame:vf,relock:pxRx.relock},[vf]); pxRx.relock=false; }
+    catch(e){ slot.busy=false; try{ vf.close(); }catch(e2){} }
+  }
+  if(typeof MediaStreamTrackProcessor==="function"){
+    var t=track.clone(), reader;
+    try{ reader=new MediaStreamTrackProcessor({track:t}).readable.getReader(); }catch(e){ t.stop(); reader=null; }
+    if(reader){
+      (async function(){
+        for(;;){
+          if(!scanning||myGen!==scanGen||track.readyState!=="live") break;
+          var r; try{ r=await reader.read(); }catch(e){ break; }
+          if(r.done) break;
+          if(!scanning||myGen!==scanGen){ r.value.close(); break; }
+          send(r.value);
+        }
+        try{ reader.cancel(); }catch(e){} try{ t.stop(); }catch(e){}
+        if(scanning&&myGen===scanGen&&cam.srcObject) setTimeout(function(){ if(scanning&&myGen===scanGen) startPxScanning(); },150);
+      })();
+      return;
+    }
+  }
+  /* no track processor: frames from the video element */
+  (function pump(){
+    if(!scanning||myGen!==scanGen) return;
+    try{ send(new VideoFrame(cam)); }catch(e){}
+    if(cam.requestVideoFrameCallback) cam.requestVideoFrameCallback(pump); else requestAnimationFrame(pump);
+  })();
+}
+function pxRxResult(r){
+  pxRx.res++; var w=pxRx.win; w.res++;
+  if(r.copyMs!==undefined){ pxRx.copyMs=pxRx.copyMs?pxRx.copyMs*0.9+r.copyMs*0.1:r.copyMs; pxRx.decMs=pxRx.decMs?pxRx.decMs*0.9+r.ms*0.1:r.ms; pxRx.fmt=r.fmt; pxRx.size=r.w+"×"+r.h; }
+  if(!r.ok){ pxRx.fails[r.why]=(pxRx.fails[r.why]||0)+1; if(r.err) logErr("capture",r.err); return; }
+  pxRx.geo=r.geo; pxRx.hdr=r.hdr;
+  var h=r.hdr, fresh=!pxRx.seen.has(h.seq);
+  if(fresh){ pxRx.seen.add(h.seq); pxRx.seenQ.push(h.seq); if(pxRx.seenQ.length>4096) pxRx.seen.delete(pxRx.seenQ.shift()); w.uniq++; }
+  var okN=0;
+  r.bands.forEach(function(b){
+    w.bands++; if(b.ok){ okN++; w.ok++; if(b.torn) w.torn++; }
+    w.fixed+=b.fixed||0;
+  });
+  w.bytes+=r.bands.length*LW.PX.layout(h.W,h.H,h.c,h.b,h.nsym,h.nb).coded;
+  if(h.mode===1){ pxTestAdd(r,fresh); return; }
+  if(!fresh) return;   /* a repeated frame carries nothing new */
+  r.bands.forEach(function(b){
+    if(!b.ok||!b.packet) return;
+    var bytes=new Uint8Array(b.packet), lh=LW.parseHeader(bytes);
+    if(!lh){ otherVersion(bytes,""); return; }
+    otherReset();
+    try{ acceptPacket(bytes,lh,null,0); }catch(e){ readError(e); }
+  });
+}
+/* ---- self-test scoring ---- */
+function pxTestAdd(r,fresh){
+  var h=r.hdr, k=h.rung||0, R=pxRx.rungs[k];
+  if(!R){ R=pxRx.rungs[k]={rung:k,c:h.c,b:h.b,nsym:h.nsym,nb:h.nb,W:h.W,H:h.H,frames:0,uniq:0,bands:0,ok:0,torn:0,byteErr:0,bitErr:0,bytes:0,
+    fixed:0,lv:null,sd:null,lvN:0,t0:Date.now(),t1:Date.now(),geo:null}; }
+  if(!pxRx.testOn){ pxRx.testOn=true; $("pxTestBox").classList.remove("hidden"); }
+  R.frames++; if(fresh) R.uniq++; R.t1=Date.now(); R.geo=r.geo;
+  r.bands.forEach(function(b){
+    R.bands++; if(b.ok) R.ok++; if(b.ok&&b.torn) R.torn++;
+    R.byteErr+=b.byteErr||0; R.bitErr+=b.bitErr||0; R.bytes+=b.bytes||0; R.fixed+=b.fixed||0;
+    if(b.levels&&b.levels.mL){
+      if(!R.lv){ R.lv=b.levels.mL.map(function(){return 0}); R.sd=R.lv.slice(); }
+      for(var i=0;i<R.lv.length;i++){ R.lv[i]+=(b.levels.mL[i]+b.levels.mR[i])/2; R.sd[i]+=(b.levels.sL[i]+b.levels.sR[i])/2; }
+      R.lvN++;
+    }
+  });
+}
+function pxRungStats(R){
+  var secs=Math.max(0.5,(R.t1-R.t0)/1000), lay=LW.PX.layout(R.W,R.H,R.c,R.b,R.nsym,R.nb);
+  var okRate=R.bands?R.ok/R.bands:0, ber=R.bytes?R.byteErr/R.bytes:1, ufps=R.uniq/secs;
+  return {rung:R.rung,name:R.c+"×"+R.c+" · "+R.b+(R.b>1?" bits":" bit"),frames:R.frames,ufps:ufps,okRate:okRate,ber:ber,bitErr:R.bitErr,bytes:R.bytes,
+    torn:R.ok?R.torn/R.ok:0,
+    levels:R.lv?R.lv.map(function(v){return Math.round(v/R.lvN)}):[],noise:R.sd?R.sd.map(function(v){return +(v/R.lvN).toFixed(1)}):[],
+    bs:lay.bsMax,nb:lay.nb,projected:ufps*lay.nb*Math.min(lay.bsMax,65535)*okRate,
+    pass:R.frames>=20&&okRate>=0.99&&ber<=0.01};
+}
+function pxRxPaint(){
+  var now=Date.now(), w=pxRx.win, secs=Math.max(0.5,(now-w.t)/1000);
+  var g=pxRx.geo;
+  var spread=g?Math.max.apply(null,g.off.map(function(o){return o[0]}))-Math.min.apply(null,g.off.map(function(o){return o[0]})):0;
+  var lines=[];
+  lines.push((pxRx.size||"—")+" "+(pxRx.fmt||"")+" · camera "+Math.round(pxRx.frames?w.frames/secs:0)+"/s · decoded "+(w.res/secs).toFixed(0)+"/s ("+(w.uniq/secs).toFixed(0)+" new) · skipped "+pxRx.skip);
+  lines.push("bands "+(w.bands?(100*w.ok/w.bands).toFixed(1):"—")+"% good · RS fixed "+(w.bytes?(100*w.fixed/w.bytes).toFixed(3):"—")+"% of bytes · torn "+w.torn+
+    " · copy "+(pxRx.copyMs||0).toFixed(1)+" ms · decode "+(pxRx.decMs||0).toFixed(0)+" ms");
+  if(g) lines.push("markers: offset "+g.off.map(function(o){return o[0].toFixed(1)+","+o[1].toFixed(1)}).join("  ")+(spread>1.5?" — the picture is scaled, so fine cells will fail: set the sending display to exactly the capture size at 100% scaling":""));
+  var f=Object.keys(pxRx.fails).map(function(k){return k+" "+pxRx.fails[k]}).join(", ");
+  if(f) lines.push("frames not read: "+f+(pxRx.fails.markers&&!pxRx.res?" — is the sender full screen on the capture display?":""));
+  if(pxRx.hdr&&pxRx.hdr.mode===0&&dec) lines.push("transfer: "+pxRx.hdr.c+"×"+pxRx.hdr.c+" cells · "+pxRx.hdr.b+" bit"+(pxRx.hdr.b>1?"s":"")+" · "+pxRx.hdr.nb+" codes per frame");
+  $("pxLive").textContent=""; lines.forEach(function(t,i){ if(i) $("pxLive").appendChild(document.createElement("br")); $("pxLive").appendChild(document.createTextNode(t)); });
+  w.frames=0; w.res=0; w.uniq=0; w.bands=0; w.ok=0; w.fixed=0; w.bytes=0; w.torn=0; w.t=now;
+  if(pxRx.testOn) pxTestPaint();
+}
+var pxWebcamKBs=200;   /* measured QR-grid webcam rate on the field setup, for comparison */
+function pxTestPaint(){
+  var rows=Object.keys(pxRx.rungs).map(function(k){ return pxRungStats(pxRx.rungs[k]); });
+  rows.sort(function(a,b){ return a.rung-b.rung; });
+  var tb=$("pxTable"); tb.innerHTML="";
+  var hd=document.createElement("tr");
+  ["Density","Frames","New/s","Bands good","Raw byte errors","Levels","Noise σ","Projected"].forEach(function(t){ var th=document.createElement("th"); th.textContent=t; hd.appendChild(th); });
+  tb.appendChild(hd);
+  var best=null;
+  rows.forEach(function(x){ if(x.pass&&(!best||x.projected>best.projected)) best=x; });
+  rows.forEach(function(x){
+    var tr=document.createElement("tr"); if(x===best) tr.className="win";
+    [x.name,String(x.frames),x.ufps.toFixed(1),(100*x.okRate).toFixed(1)+"%",(100*x.ber).toFixed(3)+"%",x.levels.join("·"),x.noise.join("·"),fmt(Math.round(x.projected))+"/s"+(x.pass?"":" ✗")]
+      .forEach(function(t,i){ var td=document.createElement("td"); td.textContent=t; if(i===7||i===3) td.className="n"; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  var v=$("pxVerdict"), done=rows.length>=PXR.length&&rows.every(function(x){return x.frames>=20});
+  v.classList.remove("hidden");
+  var lv=best&&best.levels.length?best.levels:null, notes=[];
+  if(lv&&lv[0]>8&&lv[lv.length-1]<247) notes.push("The levels arrive compressed ("+lv[0]+"–"+lv[lv.length-1]+" instead of 0–255): the sending graphics card is probably using limited range. It still works; full range gives more margin.");
+  if(pxRx.size&&pxRx.size!=="1920×1080") notes.push("The capture arrives at "+pxRx.size+", not 1920×1080.");
+  if(best){
+    var parity=best.ber<0.001?"Normal (16 per 255)":"Strong (32 per 255)";
+    v.textContent=(done?"Recommendation: ":"So far: ")+best.name+", error correction "+parity+". Projected "+fmt(Math.round(best.projected))+"/s, about "+
+      Math.max(1,Math.round(best.projected/1024/pxWebcamKBs))+"× a webcam on QR codes. Set Density on the sender to match."+(notes.length?" "+notes.join(" "):"");
+  } else v.textContent=done?"No density passed (99% of bands good, under 1% raw byte errors). Check the checklist on the sender: 1920×1080 at 100% scaling, extended not duplicated, a USB 3 port. "+notes.join(" "):"Measuring… each density runs for about 10 seconds.";
+  pxRx.report={version:$("ver")?$("ver").textContent:"",when:new Date().toISOString(),browser:navigator.userAgent,device:pxRx.label,settings:pxRx.settings,
+    format:pxRx.fmt,size:pxRx.size,copyMs:+(pxRx.copyMs||0).toFixed(2),decodeMs:+(pxRx.decMs||0).toFixed(1),
+    geometry:pxRx.geo?pxRx.geo.off:null,rungs:rows.map(function(x){return {density:x.name,frames:x.frames,newPerSecond:+x.ufps.toFixed(2),bandsGood:+x.okRate.toFixed(4),
+      rawByteErrorRate:+x.ber.toFixed(6),rawBitErrors:x.bitErr,levels:x.levels,noise:x.noise,projectedBytesPerSecond:Math.round(x.projected),pass:x.pass};}),
+    recommendation:best?best.name:null};
+}
+$("pxReport").onclick=function(){
+  if(!pxRx.report) return;
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(pxRx.report,null,2)],{type:"application/json"}));
+  a.download="lightwire-capture-selftest.json"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },5000);
+};
+$("pxReset").onclick=function(){ pxRx.rungs={}; pxRx.testOn=false; $("pxTestBox").classList.add("hidden"); $("pxVerdict").classList.add("hidden"); pxRx.report=null; };
+
 /* ---------- resume after an interruption ----------
    Every useful code is logged to IndexedDB in ~2 MB batches (and at least
    every 3 s), keyed by the transfer (sender's ID, length, block size, gzip).
@@ -2176,20 +2742,26 @@ function handleFrame(txt,codeW){
   if(!h){ otherVersion(bytes,txt); return; }
   otherReset();
   if(LW.rungOf(h.flags)){ handleCalFrame(txt,codeW,h); return; }
+  acceptPacket(bytes,h,txt,codeW);
+}
+/* One door for fountain codes, whether they came from a QR code (txt set) or
+   from a capture-card band (txt null). Capture bands carry larger blocks:
+   a QR code caps a block at 2953 bytes, a band at 65535. */
+function acceptPacket(bytes,h,txt,codeW){
   /* ECC bits are left out of the key: changing error correction on the
      sender does not change the data, so it keeps the receiver's progress */
   var key=h.session+":"+h.length+":"+h.blockSize+":"+(h.flags&(LW.FLAG_GZ|LW.FLAG_ENC));
   if(!dec||key!==recvKey){
     /* refuse headers no sender of ours produces: block size 0 or a huge length
        would make the decoder try to allocate millions of blocks */
-    if(h.blockSize<16||h.blockSize>2953||h.length<1||h.length>SIZE_CAP+64*1024*1024) return;
+    if(h.blockSize<16||h.blockSize>(txt?2953:65535)||h.length<1||h.length>SIZE_CAP+64*1024*1024) return;
     if(h.flags&LW.FLAG_ENC){
       $("camNote").textContent="This sender is using a passphrase, which this version of Lightwire no longer supports. Clear the passphrase on the sender, or send with this same version.";
       return;
     }
     rsFlush();
     recvKey=key; recvSession=h.session; recvFlags=h.flags; recvBs=h.blockSize;
-    sessModules=modulesFor(txt,(h.flags>>2)&3); ppmEma=0;
+    sessModules=txt?modulesFor(txt,(h.flags>>2)&3):0; ppmEma=0;
     if(dec&&!dec.isDone()){ try{ dec.release(); }catch(e){} }
     dec=LW.makeDecoder(h.session,h.length,h.blockSize);
     readCount=0; lastPct=-1; result=null; rateWin=[];
@@ -2485,6 +3057,7 @@ function adviseTick(){
      few caught), so this check comes first. It used to fall through to "the
      codes are too small for this camera" on a setup that had read fine. */
   if(SCAN.memAt&&now-SCAN.memAt<W){ el.textContent=memAdvice(SCAN.memMsg); return; }
+  if(pxRxOn()){ el.textContent="Capture card: the Capture link panel shows how frames are reading."; return; }
   while(RX.u.length&&now-RX.u[0][0]>W) RX.u.shift();
   while(RX.d.length&&now-RX.d[0]>W) RX.d.shift();
   while(RX.pf.length&&now-RX.pf[0][0]>W) RX.pf.shift();
