@@ -62,6 +62,31 @@ The fixes they cover (now in `src/`):
   aborted is replaced; and while memory is being refused the advice says so
   and nothing else.
 
+- 2026.12.06.5: field report on 2026.12.06.4: the transfer never started.
+  The status line read "frames not read 11304 (last: memory access out of
+  bounds)": every decoder worker had trapped. Cause: the bundled zxing-wasm
+  glue never frees the vector of results each read returns; it waits for the
+  JavaScript garbage collector, so the engine's memory grows with every frame.
+  2026.12.06.4 removed the 8 MB of garbage per frame that had been making the
+  collector run, so the engine memory filled faster and trapped. That same
+  growth, inside the receiver's process, is the most likely source of the
+  "memory refused" state in 2026.12.06.2 and .3. Fixes: the vector is freed
+  after each read (`src/vendor/zx-reader.js`, noted in THIRD-PARTY-NOTICES);
+  a worker whose engine trapped, or that fails five frames running, is
+  replaced at once; the resume log's unsaved queue is capped at 24 MB (saving
+  stops for that transfer instead of holding memory); and a Copy diagnostics
+  button appears after any error.
+
+## Results for 2026.12.06.5 (same machine and camera as below)
+
+| Test | 2026.12.06.4 | 2026.12.06.5 |
+|---|---|---|
+| Engine memory per worker, 4x2 grid of 2700 B codes, 90 s | 26 -> 53 MB, still growing | 21 MB flat |
+| `churn.js`, 40 s: Chrome RSS mean / peak | 1298 / 1390 MB | 1182 / 1194 MB |
+| Every worker's engine made to trap | reading stops for good | both replaced, 43 codes/s again |
+| `oom-worker.js` | as below | workers refused memory are replaced after 5 failures, so reading carries on (46 codes/s) |
+| `oom.js` 8 MB, `hang.js recv mute`, `test.js` | pass | pass |
+
 ## Results for 2026.12.06.4 (same machine, fake 1080p camera at 30 frames/s, 3x3 grid)
 
 | Test | 2026.12.06.3 | 2026.12.06.4 |

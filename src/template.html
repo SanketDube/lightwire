@@ -114,7 +114,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.4</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.5</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -300,6 +300,8 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
     </dl>
     <p class="verdict" id="rAdvice" style="margin:12px 0 0">Watching how this setup reads the codes…</p>
     <p class="verdict" id="rDiag" style="margin:6px 0 0;font-family:var(--mono);font-size:11px;color:var(--dim)"></p>
+    <p style="margin:6px 0 0"><button id="diagCopy" class="hidden" style="font-size:11px;padding:4px 10px">Copy diagnostics</button></p>
+    <pre id="diagOut" class="hidden" style="margin:6px 0 0;font-family:var(--mono);font-size:10px;line-height:1.35;white-space:pre-wrap;color:var(--dim);max-height:320px;overflow:auto"></pre>
     <!-- The ACK code sits above the block grid on purpose. The grid grows with
          the file, and anything below it gets pushed off a large transfer's
          screen -- including the one thing the sender's camera needs to see. -->
@@ -455,7 +457,7 @@ function getEngine(){
 "function dst(a,b){var dx=a.x-b.x,dy=a.y-b.y;return Math.sqrt(dx*dx+dy*dy);}",
 "function msg(e){return String((e&&e.message)||e);}",
 "function isMem(e){return /allocation failed|out of memory|OOM/i.test(msg(e));}",
-"function fail(e){postMessage({type:'res',list:null,err:msg(e),dead:/Aborted|RuntimeError|unreachable/.test(msg(e))});}",
+"function fail(e){postMessage({type:'res',list:null,err:msg(e),dead:(typeof WebAssembly!=='undefined'&&e instanceof WebAssembly.RuntimeError)||/Aborted|RuntimeError|unreachable|out of bounds/.test(msg(e))});}",
 "function scan(img){",
 " ZXingWASM.readBarcodes(img,O).then(function(rs){",
 "   postMessage({type:'res',list:rs.length?rs.map(function(r){var p=r.position;return {text:r.text,w:p?dst(p.topLeft,p.topRight):0};}):null});",
@@ -512,10 +514,13 @@ function getEngine(){
              it run after run until decoding fell back to the main thread and the
              receiver seemed to freeze. */
           function wire(s){
+            /* A decoder whose WebAssembly trapped ("memory access out of bounds")
+               fails every frame after that; it is replaced at once, and so is one
+               that fails five frames running for any other reason. */
             s.w.onmessage=function(ev){ var d=ev.data, cb=s.cb; s.cb=null;
-              if(d.err) workerError(d.err);
+              if(d.err){ workerError(d.err); s.fails=(s.fails||0)+1; } else s.fails=0;
               if(cb) cb(d.list||null);
-              if(d.dead) respawn(s); };
+              if(d.dead||s.fails>=5){ s.fails=0; respawn(s); } };
             s.w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); var cb=s.cb; s.cb=null; if(cb) cb(null); respawn(s); };
           }
           function respawn(s){
@@ -1756,14 +1761,55 @@ var MEM_RE=/allocation failed|out of memory|OOM/i;
 function memAdvice(m){
   return "The browser is refusing this page memory ("+m+"), so codes are being lost. This is not the camera or the settings, so changing Bytes per code will not help. Close other tabs and programs on this computer; if it persists, stop and start the camera, or reload this page: the transfer resumes from its saved progress.";
 }
+/* Where memory ran out, for the diagnostics: the functions on the stack, how far
+   the transfer was, and how much the decoder held at that moment. */
+var ERRLOG=[];
+function where(e){
+  var st=String((e&&e.stack)||"").split("\n").slice(1,6), out=[];
+  for(var i=0;i<st.length;i++){ var m=/at\s+([^\s(]+)/.exec(st[i]); if(m) out.push(m[1]); }
+  return out.join(" < ")||"?";
+}
+function logErr(src,m,e){
+  if(!SCAN.firstErrAt) SCAN.firstErrAt=Date.now();
+  ERRLOG.push(new Date().toTimeString().slice(0,8)+" "+src+": "+m+" @ "+(e?where(e):"-")+" | "+progressPct()+"% | decoder "+(dec&&dec.memBytes?(dec.memBytes()/1048576).toFixed(0):"?")+" MB | unsaved "+((RS.pendB||0)/1048576).toFixed(1)+" MB");
+  if(ERRLOG.length>12) ERRLOG.splice(1,1);   /* keep the first and the latest */
+  $("diagCopy").classList.remove("hidden");
+}
 function readError(e){
   SCAN.errors=(SCAN.errors||0)+1;
   var m=(e&&e.message)||String(e); SCAN.lastError=m; SCAN.errAt=Date.now();
+  logErr("page",m,e);
   if(MEM_RE.test(m)){ SCAN.memAt=SCAN.errAt; SCAN.memMsg=m; $("rAdvice").textContent=memAdvice(m); }
 }
 /* a decode worker that could not read a frame: it used to say "nothing found" */
+function probeMax(){
+  var sizes=[1,4,16,64,256], ok=0;
+  for(var i=0;i<sizes.length;i++){ try{ var b=new ArrayBuffer(sizes[i]<<20); new Uint8Array(b)[0]=1; b=null; ok=sizes[i]; }catch(e){ return "largest "+ok+" MB ok, "+sizes[i]+" MB refused"; } }
+  return "256 MB ok";
+}
+function diagText(){
+  var now=Date.now(), pm=performance.memory, eng=activeEngine, L=[];
+  L.push("Lightwire "+$("ver").textContent+" · "+new Date().toISOString());
+  L.push(navigator.userAgent);
+  L.push("device: "+(navigator.deviceMemory||"?")+" GB+ RAM reported, "+(navigator.hardwareConcurrency||"?")+" threads"+(pm?" · JS heap "+(pm.usedJSHeapSize/1048576|0)+" / "+(pm.jsHeapSizeLimit/1048576|0)+" MB":""));
+  L.push("memory now: "+probeMax());
+  if(dec) L.push("transfer: "+fmt(dec.K*recvBs)+", "+recvBs+" B per code, K "+dec.K+", solved "+dec.solvedCount+", read "+readCount+", progress "+progressPct()+"% · decoder holds "+(dec.memBytes?(dec.memBytes()/1048576).toFixed(0):"?")+" MB");
+  L.push("engine: "+(eng?(eng.kind+(eng.live?" · "+eng.live()+" of "+eng.threads+" workers · "+eng.restarts()+" restarted":"")+(eng.frames?" · frame hand-over":" · bitmap route")):"none"));
+  L.push("saving: "+(RS.key?"on":RS.full?"stopped":"off")+" · writes "+(RS.writes||0)+" · unsaved "+((RS.pendB||0)/1048576).toFixed(1)+" MB (max "+((RS.pendMax||0)/1048576).toFixed(1)+") · last write "+(RS.lastWriteMs||0)+" ms (max "+(RS.maxWriteMs||0)+")"+(RS.writeErr?" · error "+RS.writeErr:"")+(RS.lagStop?" · paused for lag":""));
+  L.push("errors: page "+(SCAN.errors||0)+", decoder workers "+(SCAN.werr||0)+(SCAN.firstErrAt?" · first "+Math.round((now-SCAN.firstErrAt)/1000)+" s ago":"")+" · read loop restarted "+SCAN.restarts+"×"+(SCAN.why?" (last: "+SCAN.why+")":""));
+  L.push("status: "+$("rDiag").textContent);
+  L.push("advice: "+$("rAdvice").textContent);
+  for(var i=0;i<ERRLOG.length;i++) L.push("  "+ERRLOG[i]);
+  return L.join("\n");
+}
+$("diagCopy").onclick=function(){
+  var t=diagText(), o=$("diagOut"); o.textContent=t; o.classList.remove("hidden");
+  try{ navigator.clipboard.writeText(t).then(function(){ $("diagCopy").textContent="Copied — paste it in the chat"; },function(){ $("diagCopy").textContent="Shown below — select and copy"; }); }
+  catch(e){ $("diagCopy").textContent="Shown below — select and copy"; }
+};
 function workerError(m){
   SCAN.werr=(SCAN.werr||0)+1; SCAN.werrMsg=m; SCAN.werrAt=Date.now();
+  if(SCAN.werr<=3||SCAN.werr%50===0) logErr("decoder worker",m,null);
   if(MEM_RE.test(m)){ SCAN.memAt=SCAN.werrAt; SCAN.memMsg=m; $("rAdvice").textContent=memAdvice(m); }
 }
 function guardRead(p,onTimeout){
@@ -1801,6 +1847,7 @@ setInterval(function(){
     +(SCAN.restarts?" · restarted "+SCAN.restarts+"× (last: "+SCAN.why+", "+Math.round((now-SCAN.whyAt)/1000)+" s ago)":"")
     +(dropTxt?" · held back: "+dropTxt:"")
     +(SCAN.errors?" · errors "+SCAN.errors+" (last: "+SCAN.lastError+", "+Math.round((now-SCAN.errAt)/1000)+" s ago)":"")
+    +((RS.pendB||0)>(2<<20)?" · unsaved "+(RS.pendB/1048576).toFixed(1)+" MB":"")
     +(SCAN.werr?" · frames not read "+SCAN.werr+" (last: "+SCAN.werrMsg+", "+Math.round((now-SCAN.werrAt)/1000)+" s ago)":"");
 },1000);
 function startScanning(){
@@ -1943,7 +1990,7 @@ function modulesFor(text,eccIdx){
    cost is about the size of the file per unfinished transfer. */
 var RS={ok:typeof indexedDB!=="undefined",db:null,key:null,seq:0,codes:0,bytes:0,buf:[],bufB:0,last:0,full:false,
   replayDec:null,chain:Promise.resolve(),info:null};
-var RS_BATCH=512<<10, RS_EVERY=3000;   /* small batches: large buffers were the first thing to fail when memory ran short */
+var RS_BATCH=512<<10, RS_EVERY=3000, RS_MAXPEND=24<<20;   /* small batches: large buffers were the first thing to fail when memory ran short */
 function rsOpen(){
   if(RS.db) return Promise.resolve(RS.db);
   return new Promise(function(res,rej){
@@ -2022,6 +2069,17 @@ function rsFlush(){
   var key=RS.key, parts=RS.buf, n=parts.length, cat=new Uint8Array(RS.bufB), o=0;
   parts.forEach(function(x){ cat.set(x,o); o+=x.length; });
   RS.buf=[]; RS.bufB=0; RS.last=Date.now();
+  /* Unsaved batches wait in memory until the disk takes them. If writes fall
+     behind (a slow disk, or a virus scanner inspecting every file the browser
+     writes) that queue used to grow without limit. Past RS_MAXPEND, saving
+     stops for this transfer instead: resume will go up to here. */
+  if((RS.pendB||0)+cat.length>RS_MAXPEND){
+    RS.full=true; RS.lagStop=Date.now();
+    $("storeNote").textContent="Saving progress paused: this computer's disk is not keeping up, and the unsaved part was using memory. This transfer can only resume up to here.";
+    return RS.chain;
+  }
+  RS.pendB=(RS.pendB||0)+cat.length; RS.pendMax=Math.max(RS.pendMax||0,RS.pendB);
+  var tq=Date.now(), catLen=cat.length;
   var seq=RS.seq++; RS.codes+=n; RS.bytes+=cat.length;
   var info=RS.info; info.chunks=RS.seq; info.codes=RS.codes; info.bytes=RS.bytes; info.updated=Date.now();
   if(dec){ info.solved=dec.solvedCount; info.K=dec.K; }
@@ -2031,7 +2089,9 @@ function rsFlush(){
       tx.objectStore("chunks").put({key:key,seq:seq,data:cat.buffer,n:n});
       tx.objectStore("transfers").put(snap);
     });
-  }).then(function(){ if(Date.now()-(RS.shown||0)>2000){ RS.shown=Date.now(); rsRefresh(); } }).catch(function(e){
+  }).then(function(){ RS.pendB-=catLen; RS.writes=(RS.writes||0)+1; RS.lastWriteMs=Date.now()-tq; RS.maxWriteMs=Math.max(RS.maxWriteMs||0,RS.lastWriteMs);
+    if(Date.now()-(RS.shown||0)>2000){ RS.shown=Date.now(); rsRefresh(); } }).catch(function(e){
+    RS.pendB-=catLen; RS.writeErr=(e&&(e.name+": "+e.message))||String(e);
     if(RS.key===key){
       RS.full=true;
       $("storeNote").textContent="Saving progress stopped"+(e&&e.name==="QuotaExceededError"?": browser storage is full.":".")+" This transfer can only resume up to here.";

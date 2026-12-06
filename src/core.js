@@ -417,6 +417,13 @@ function makeDecoder(session, length, blockSize) {
       return out.subarray(0, length);
     },
     /* drop the data, keep the counters (the progress code still reads them) */
+    /* bytes this decoder holds: block slabs plus bookkeeping pages (diagnostics) */
+    memBytes: function () {
+      if (!slabs) return 0;
+      var b = slabs.length * SB * bs + K * 13, lists = [pSlot, pDeg, pXor, pStart, pEnd, ids, incB, incN];
+      for (var i = 0; i < lists.length; i++) if (lists[i]) b += lists[i].p.length * (PM + 1) * 4;
+      return b;
+    },
     release: function () {
       slabs = null; slabs32 = null; freeSlots = []; seenSeeds = new Set();
       pSlot = pDeg = pXor = pStart = pEnd = ids = incB = incN = null; head = null; slotOf = null;

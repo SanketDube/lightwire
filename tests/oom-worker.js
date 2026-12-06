@@ -24,5 +24,6 @@ const [page_,UNTIL]=[process.argv[2]||'test-copy.html',+(process.argv[3]||20000)
  await p.waitForTimeout(9000); console.log('   advice:',(await ui()).advice);
  await inWorkers('fmt=false;');
  console.log('bitmap fallback route: codes/s',await rate(10));
+ await p.click('#diagCopy').catch(()=>{}); console.log('--- diagnostics ---\n'+await p.evaluate(()=>document.getElementById('diagOut').textContent));
  console.log('page errors:',errs.slice(0,3).join(' / ')||'none');
  await br.close(); srv.close(); })();

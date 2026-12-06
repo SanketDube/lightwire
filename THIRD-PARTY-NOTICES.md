@@ -7,14 +7,14 @@ those licences require.
 Lightwire's own code — `src/core.js`, `src/template.html`, `src/assemble.py`
 and `tests/` — is licensed under Apache-2.0; see `LICENSE`.
 
-**One file is modified; the rest are byte for byte as obtained from upstream.**
-Verified 2026-08-10, amended 2026-08-12:
+**Two files are modified; the rest are byte for byte as obtained from upstream.**
+Verified 2026-08-10, amended 2026-08-12 and 2026-12-06:
 
 | Component | Version | Licence | Bundled as |
 |---|---|---|---|
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | vendored | MIT | `src/vendor/qrcode-generator.js` — **MODIFIED, see below** |
 | [jsQR](https://github.com/cozmo/jsQR) | 1.4.0 | Apache-2.0 | `src/vendor/jsQR.js` |
-| [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (JS glue) | 2.2.4 | MIT | `src/vendor/zx-reader.js` |
+| [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (JS glue) | 2.2.4 | MIT | `src/vendor/zx-reader.js` — **MODIFIED, see below** |
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (compiled engine) | commit `fba4e95…` | Apache-2.0 | `src/vendor/zxing_reader.wasm` |
 
 ### Modification to qrcode-generator
@@ -33,6 +33,19 @@ sending machine. See `docs/DECISIONS.md` §22.
 
 The MIT licence permits modification; this notice records it so nobody has to
 diff the file to discover it.
+
+### Modification to zxing-wasm
+
+`src/vendor/zx-reader.js` has **one call added** on 2026-12-06: `W.delete();`
+in the image-reading function, after the results are copied out. `W` is the
+vector of results that the WebAssembly engine returns. Upstream leaves it for
+the JavaScript garbage collector to free, which in a decoding worker can take
+minutes, and each one holds every decoded code's text and bytes. On a
+receiver reading eight 2700-byte codes per frame, 30 frames a second, the
+engine's memory grew without limit until it trapped ("memory access out of
+bounds") and every later read failed. Measured with the call added: each
+worker's engine memory stays at 21 MB, where it had grown 26 -> 53 MB in 90 s
+(`tests/README-longrun.md`, 2026.12.06.5).
 
 Provenance of the WebAssembly binary:
 
