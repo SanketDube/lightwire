@@ -25,6 +25,8 @@
    frame();`;
   const w=new Worker(URL.createObjectURL(new Blob([lib+'\n'+tail],{type:'text/javascript'})));
   window.__fake={K:0,frames:0,seed:0};
+  /* a real camera delivers frames at its own rate whether the picture changed or not */
+  if(CFG.camfps) setInterval(()=>{ const d=g.getImageData(0,0,1,1); g.putImageData(d,0,0); },1000/CFG.camfps);
   w.onmessage=e=>{ if(e.data.K){window.__fake.K=e.data.K;return;} g.drawImage(e.data.bm,0,0); e.data.bm.close(); window.__fake.frames++; window.__fake.seed=e.data.seed; };
  }
  const md=navigator.mediaDevices||(navigator.mediaDevices={});

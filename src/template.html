@@ -114,7 +114,7 @@ footer{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.1
 <header class="mast">
   <h1 class="logo">Light<b>wire</b></h1>
   <span class="tag">One file · no network · fountain-coded</span>
-  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.3</span>
+  <span class="tag" id="ver" style="margin-left:auto" title="Both machines must run the same version">v2026.12.06.4</span>
 </header>
 
 <div class="roles" role="tablist">
@@ -443,19 +443,42 @@ function getEngine(){
        reader below stays as the fallback. */
     var ZX_OPTS={formats:["QRCode"],tryHarder:true,tryRotate:false,tryDownscale:false,maxNumberOfSymbols:16};
     var ZX_TAIL=[
-"var cv=null,ctx=null,O=null;",
+/* Memory. Each camera frame used to cost a worker two fresh full-size copies:
+   an ImageBitmap made on the page, then getImageData's pixels -- 8 MB each at
+   1080p, 30-60 times a second across the pool. Under memory pressure those
+   requests failed, the worker answered "nothing found" without a word, codes
+   went missing, and the advice blamed the optics. Now the camera frame itself
+   is handed over and copied into ONE pixel buffer the worker keeps; the
+   bitmap-and-canvas route remains for browsers that cannot do that. Failures
+   are reported, and a decoder that aborted asks to be replaced. */
+"var cv=null,ctx=null,O=null,px=null,fmt=true;",
 "function dst(a,b){var dx=a.x-b.x,dy=a.y-b.y;return Math.sqrt(dx*dx+dy*dy);}",
+"function msg(e){return String((e&&e.message)||e);}",
+"function isMem(e){return /allocation failed|out of memory|OOM/i.test(msg(e));}",
+"function fail(e){postMessage({type:'res',list:null,err:msg(e),dead:/Aborted|RuntimeError|unreachable/.test(msg(e))});}",
+"function scan(img){",
+" ZXingWASM.readBarcodes(img,O).then(function(rs){",
+"   postMessage({type:'res',list:rs.length?rs.map(function(r){var p=r.position;return {text:r.text,w:p?dst(p.topLeft,p.topRight):0};}):null});",
+" },fail);}",
+"function viaCanvas(src,w,h){",
+" try{if(!cv||cv.width!==w||cv.height!==h){cv=new OffscreenCanvas(w,h);ctx=cv.getContext('2d',{willReadFrequently:true});}",
+"   ctx.drawImage(src,0,0);src.close();var img=ctx.getImageData(0,0,w,h);}",
+" catch(e){try{src.close()}catch(e2){}fail(e);return;}",
+" scan(img);}",
 "onmessage=function(ev){var m=ev.data;",
 " if(m.type==='init'){O=m.opts;ZXingWASM.prepareZXingModule({overrides:{wasmBinary:m.wasm},fireImmediately:true});",
 "   ZXingWASM.readBarcodes(new ImageData(16,16),{formats:['QRCode']}).then(function(){postMessage({type:'ready'})},function(e){postMessage({type:'fail'})});return;}",
-" var bm=m.bitmap,list=null;",
-" try{var w=bm.width,h=bm.height;",
-"   if(!cv||cv.width!==w||cv.height!==h){cv=new OffscreenCanvas(w,h);ctx=cv.getContext('2d',{willReadFrequently:true});}",
-"   ctx.drawImage(bm,0,0);bm.close();var img=ctx.getImageData(0,0,w,h);}",
-" catch(e){postMessage({type:'res',list:null});return;}",
-" ZXingWASM.readBarcodes(img,O).then(function(rs){",
-"   postMessage({type:'res',list:rs.length?rs.map(function(r){var p=r.position;return {text:r.text,w:p?dst(p.topLeft,p.topRight):0};}):null});",
-" },function(){postMessage({type:'res',list:null});});",
+" if(m.frame){var vf=m.frame,r=vf.visibleRect,w=r?r.width:vf.displayWidth,h=r?r.height:vf.displayHeight;",
+"   if(fmt){",
+"     try{var n=w*h*4;",
+"       if(vf.allocationSize({format:'RGBA'})!==n) throw new TypeError('layout');",
+"       if(!px||px.length!==n) px=new Uint8ClampedArray(n);",
+"       vf.copyTo(px,{format:'RGBA'}).then(function(){vf.close();scan(new ImageData(px,w,h));},",
+"         function(e){if(isMem(e)){try{vf.close()}catch(e2){}fail(e);}else{fmt=false;viaCanvas(vf,w,h);}});",
+"       return;}",
+"     catch(e){if(isMem(e)){try{vf.close()}catch(e2){}fail(e);return;}fmt=false;}}",
+"   viaCanvas(vf,w,h);return;}",
+" viaCanvas(m.bitmap,m.bitmap.width,m.bitmap.height);",
 "};"].join("\n");
     var tryZXPool=function(){
       try{
@@ -489,7 +512,10 @@ function getEngine(){
              it run after run until decoding fell back to the main thread and the
              receiver seemed to freeze. */
           function wire(s){
-            s.w.onmessage=function(ev){ var cb=s.cb; s.cb=null; if(cb) cb(ev.data.list||null); };
+            s.w.onmessage=function(ev){ var d=ev.data, cb=s.cb; s.cb=null;
+              if(d.err) workerError(d.err);
+              if(cb) cb(d.list||null);
+              if(d.dead) respawn(s); };
             s.w.onerror=function(e){ if(e&&e.preventDefault) e.preventDefault(); var cb=s.cb; s.cb=null; if(cb) cb(null); respawn(s); };
           }
           function respawn(s){
@@ -507,6 +533,9 @@ function getEngine(){
           return {kind:"zxing",threads:pool.length,parallel:pool.length,
             live:function(){ var k=0; for(var i=0;i<pool.length;i++) if(!pool[i].booting) k++; return k; },
             restarts:function(){ return respawns; },
+            /* takes a camera VideoFrame as it is; the caller closes it afterwards
+               (a no-op once it has been handed to a worker) */
+            frames:typeof VideoFrame!=="undefined",
             read:function(video,cnv,ctx){
             if(!pool.length){   /* every worker hung and was dropped: read on the main thread */
               if(!fallback) fallback=tryZX().catch(function(){return null});
@@ -517,6 +546,15 @@ function getEngine(){
             var slot=null;
             for(var i=0;i<pool.length;i++) if(!pool[i].cb){ slot=pool[i]; break; }
             if(!slot) return Promise.resolve(null);
+            if(typeof VideoFrame!=="undefined"&&video instanceof VideoFrame){
+              return new Promise(function(res){
+                var dog=setTimeout(function(){ if(slot.cb!==done) return; respawn(slot); res(null); },8000);
+                var done=function(list){ clearTimeout(dog); res(list); };
+                slot.cb=done;
+                try{ slot.w.postMessage({frame:video},[video]); }
+                catch(e){ clearTimeout(dog); slot.cb=null; workerError((e&&e.message)||String(e)); res(null); }
+              });
+            }
             slot.cb=function(){};   /* reserve before the async bitmap */
             /* a bitmap made from a camera frame is handed over as it is */
             return (typeof ImageBitmap!=="undefined"&&video instanceof ImageBitmap?Promise.resolve(video):createImageBitmap(video)).then(function(bm){
@@ -1714,11 +1752,19 @@ var READ_TIMEOUT=10000, STALL_MS=6000;
 /* A code that throws used to be dropped without a word: a receiver that could
    not get memory looked exactly like a frozen one. Now the error is counted and
    shown, in the status line and in the advice box. */
+var MEM_RE=/allocation failed|out of memory|OOM/i;
+function memAdvice(m){
+  return "The browser is refusing this page memory ("+m+"), so codes are being lost. This is not the camera or the settings, so changing Bytes per code will not help. Close other tabs and programs on this computer; if it persists, stop and start the camera, or reload this page: the transfer resumes from its saved progress.";
+}
 function readError(e){
   SCAN.errors=(SCAN.errors||0)+1;
   var m=(e&&e.message)||String(e); SCAN.lastError=m; SCAN.errAt=Date.now();
-  if(/allocation failed|out of memory/i.test(m))
-    $("rAdvice").textContent="The browser is refusing this page memory ("+m+"), so codes are being lost. Close other tabs or programs; if it persists, stop and start the camera, or reload this page: the transfer resumes from its saved progress.";
+  if(MEM_RE.test(m)){ SCAN.memAt=SCAN.errAt; SCAN.memMsg=m; $("rAdvice").textContent=memAdvice(m); }
+}
+/* a decode worker that could not read a frame: it used to say "nothing found" */
+function workerError(m){
+  SCAN.werr=(SCAN.werr||0)+1; SCAN.werrMsg=m; SCAN.werrAt=Date.now();
+  if(MEM_RE.test(m)){ SCAN.memAt=SCAN.werrAt; SCAN.memMsg=m; $("rAdvice").textContent=memAdvice(m); }
 }
 function guardRead(p,onTimeout){
   return new Promise(function(res){
@@ -1754,7 +1800,8 @@ setInterval(function(){
     +(SCAN.timeouts?" · read timeouts "+SCAN.timeouts:"")
     +(SCAN.restarts?" · restarted "+SCAN.restarts+"× (last: "+SCAN.why+", "+Math.round((now-SCAN.whyAt)/1000)+" s ago)":"")
     +(dropTxt?" · held back: "+dropTxt:"")
-    +(SCAN.errors?" · errors "+SCAN.errors+" (last: "+SCAN.lastError+", "+Math.round((now-SCAN.errAt)/1000)+" s ago)":"");
+    +(SCAN.errors?" · errors "+SCAN.errors+" (last: "+SCAN.lastError+", "+Math.round((now-SCAN.errAt)/1000)+" s ago)":"")
+    +(SCAN.werr?" · frames not read "+SCAN.werr+" (last: "+SCAN.werrMsg+", "+Math.round((now-SCAN.werrAt)/1000)+" s ago)":"");
 },1000);
 function startScanning(){
   getEngine().then(function(eng){
@@ -1818,7 +1865,10 @@ function startScanning(){
              once every slot was held each later frame was skipped: preview live,
              page fine, reading stopped for good. Now the frame is closed once its
              bitmap exists, and every read has a deadline. */
-          guardRead((function(vf){ return createImageBitmap(vf).then(function(bm){
+          guardRead(eng.frames?(function(vf){
+            return Promise.resolve().then(function(){ return eng.read(vf,rCanvas,rCtx); })
+              .then(function(l){ try{ vf.close(); }catch(e){} return l; },function(){ try{ vf.close(); }catch(e){} return null; });
+          })(vf):(function(vf){ return createImageBitmap(vf).then(function(bm){
             try{ vf.close(); }catch(e){}
             return Promise.resolve().then(function(){ return eng.read(bm,rCanvas,rCtx); })
               .then(function(l){ try{ bm.close(); }catch(e){} return l; },function(){ try{ bm.close(); }catch(e){} return null; });
@@ -2371,6 +2421,10 @@ function adviseTick(){
   if(!dec||dec.isDone()) return;
   if(!adviceT0) adviceT0=now;
   var W=8000, el=$("rAdvice");
+  /* Codes lost to memory refusals look exactly like codes lost to optics (too
+     few caught), so this check comes first. It used to fall through to "the
+     codes are too small for this camera" on a setup that had read fine. */
+  if(SCAN.memAt&&now-SCAN.memAt<W){ el.textContent=memAdvice(SCAN.memMsg); return; }
   while(RX.u.length&&now-RX.u[0][0]>W) RX.u.shift();
   while(RX.d.length&&now-RX.d[0]>W) RX.d.shift();
   while(RX.pf.length&&now-RX.pf[0][0]>W) RX.pf.shift();

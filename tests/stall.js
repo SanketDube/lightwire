@@ -2,6 +2,9 @@
 // read loop stop answering (as a camera driver can), and check whether reading resumes.
 //   track  : the cloned camera track's reader stops delivering frames (preview keeps going)
 //   bitmap : createImageBitmap on camera frames never settles (two calls)
+//            (since 2026.12.06.4 camera frames go to the decode workers as they are, so
+//            this only exercises browsers without that route; a worker whose frame copy
+//            never settles is the same as a silent worker: see hang.js recv mute)
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright-core');
 const serve=require('./serve');
 const [page_,MODE]=[process.argv[2]||'test-copy.html',process.argv[3]||'track'];
