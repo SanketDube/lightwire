@@ -55,11 +55,12 @@ from scratch for this project. No code was copied from Decimen, qrs,
 QRFileTransfer, ShadowCat, libcimbar, or the `luby-transform` npm package — the
 LT implementation, base45 codec, container format and wire protocol are original.
 
-This matters specifically because **Decimen is AGPL from v0.3.0 onward**. Had the
+This matters specifically because **Decimen is AGPL from v0.4.0 onward**
+(MIT through v0.3.0). Had the
 project started as a fork, the AGPL would have propagated. It did not, so the
 owner is free to choose any licence.
 
-**No licence has been chosen yet.** That is decision #1.
+**Licence chosen: Apache-2.0.** See `LICENSE` and `NOTICE`.
 
 ### Vendored dependencies
 
@@ -170,9 +171,10 @@ Every claim below is currently **true** — keep it that way.
 4. **Slim build.** If file size becomes a complaint (1.65 MB, mostly the WASM
    engine), the answer is a second build target, not removing the engine — see
    `DECISIONS.md` §10.
-5. **Attribution to prior art.** Decimen, qrs, QRFileTransfer and libcimbar were
-   surveyed and informed the design even though no code was taken. A "prior art"
-   section in the README would be honest and good practice.
+5. **Attribution to prior art.** Done (2026-12-06). Decimen, qrs, QRFileTransfer,
+   libcimbar and ShadowCat were surveyed and informed the design even though no
+   code was taken. They are credited in the README's "Prior art" section and in
+   `THIRD-PARTY-NOTICES.md`.
 
 ---
 
