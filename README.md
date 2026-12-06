@@ -227,16 +227,39 @@ resolution.
 
 Lightwire is **Apache-2.0** — see `LICENSE`.
 
-It embeds four third-party components, unmodified: **jsQR** and **ZXing-C++**
-(Apache-2.0), **qrcode-generator** and **zxing-wasm** (MIT). Full texts,
+It embeds four third-party components: **jsQR** and **ZXing-C++**
+(Apache-2.0), **qrcode-generator** and **zxing-wasm** (MIT). All are unmodified
+except qrcode-generator, which has two methods added; the change is marked in
+the file and explained in `THIRD-PARTY-NOTICES.md`. Full texts,
 copyright lines and the WASM provenance hash are in `THIRD-PARTY-NOTICES.md`,
 and a condensed attribution block is embedded in `dist/lightwire.html` itself,
 because that file is meant to travel alone.
 
 No code was taken from any prior optical-transfer tool. The codec, base45
 implementation, container format and wire protocol were written from scratch;
-the projects that informed the design are credited under "Prior art" in
-`THIRD-PARTY-NOTICES.md`.
+the projects that informed the design are credited under "Prior art" below.
+
+## Prior art
+
+Lightwire was not the first tool to move files with a screen and a camera, and
+it is not a fork of any of them. These projects were studied before Lightwire
+was built and they shaped its design. No code was taken from any of them.
+
+- **[Decimen](https://github.com/bashalarmistalt/decimen-optical-transfer)**
+  ([decimen.app](https://decimen.app)) — fountain-coded optical transfer in the
+  browser, and the closest relative. A multi-file TypeScript app; MIT through
+  v0.3.0, AGPL from v0.4.0.
+- **[qifi-dev/qrs](https://github.com/qifi-dev/qrs)** — fountain codes over
+  animated QR, using the `luby-transform` npm package.
+- **[LucaIaco/QRFileTransfer](https://github.com/LucaIaco/QRFileTransfer)** — the
+  idea of a return channel for acknowledgements, used there for stop-and-wait.
+- **[libcimbar](https://github.com/sz3/libcimbar)** — colour, multi-layer codes
+  and the throughput ceiling they reach.
+- **ShadowCat** — a single-file tool, sequential rather than fountain-coded.
+
+Lightwire was built from scratch rather than forked because the goal was one
+self-contained HTML file with fountain coding included, and none of these met
+that. The reasoning is in `docs/DECISIONS.md` §1.
 
 ## Who made this, and how
 

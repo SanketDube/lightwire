@@ -7,8 +7,8 @@ are about to "fix" something in this list, read the entry first.
 
 ## 1. Build from scratch rather than fork an existing tool
 
-Surveyed before building: **Decimen** (decimen.app — good, but AGPL from v0.3.0
-onward and a multi-file npm project), **qifi-dev/qrs** (qr-send.com, uses the
+Surveyed before building: **Decimen** (decimen.app — good, but AGPL from v0.4.0
+onward, MIT through v0.3.0, and a multi-file npm project), **qifi-dev/qrs** (qr-send.com, uses the
 `luby-transform` npm package, also multi-file), **LucaIaco/QRFileTransfer** (the
 only one with bidirectional ACK, but stop-and-wait and slow), **ShadowCat**
 (single-file but sequential, no fountain coding), **libcimbar** (~106 KB/s,

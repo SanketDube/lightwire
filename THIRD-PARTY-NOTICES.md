@@ -136,8 +136,9 @@ SOFTWARE.
 No code was taken from any of these, but they were surveyed before Lightwire
 was built and they informed the design. Credit where it is due:
 
-- [Decimen](https://decimen.app) — fountain-coded optical transfer, AGPL from
-  v0.3.0 onward.
+- [Decimen](https://github.com/bashalarmistalt/decimen-optical-transfer)
+  ([decimen.app](https://decimen.app)) — fountain-coded optical transfer, MIT
+  through v0.3.0, AGPL from v0.4.0 onward.
 - [qifi-dev/qrs](https://github.com/qifi-dev/qrs) — fountain codes via the
   `luby-transform` npm package.
 - [LucaIaco/QRFileTransfer](https://github.com/LucaIaco/QRFileTransfer) — the
