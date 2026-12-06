@@ -23,6 +23,8 @@ points at playwright-core if it is not resolvable from here.
 | `hang.js` | Hangs workers mid-transfer and checks the stream recovers. `spin` = endless loop, `mute` = worker alive but silent | `node hang.js send lightwire-test.html mute` / `node hang.js recv lightwire-test.html mute` |
 | `stall.js` | Makes one stage of the receiver's read loop stop answering after 20 s of good reading: `track` = the copied camera track stops delivering frames, `bitmap` = turning a camera frame into an image never finishes. Prints codes/s every 5 s and the receiver's read-loop status line | `node stall.js lightwire-test.html track` / `... bitmap` |
 | `oom.js` | Recreates the field failure: the page is refused every ArrayBuffer of LIMIT bytes or more for UNTIL ms, then memory comes back. Checks reading carries on, errors are shown, and the decoder recovers | `node oom.js lightwire-test.html 8388608` / `node oom.js lightwire-test.html 524288 30000` |
+| `churn.js` | Receiver memory with a fake 1080p camera at 30 frames/s: total Chrome RSS (mean, peak) and the read-loop status line over SECS seconds. Run it on two builds (`LW_DIR=`) to compare | `node churn.js test-copy.html 40` |
+| `oom-worker.js` | Memory refused inside the decode workers (every full-frame buffer) for UNTIL ms: the receiver must name the memory problem, not blame the optics, and read again once memory returns; then checks the bitmap fallback route still reads | `node oom-worker.js test-copy.html 20000` |
 | `memtest.js` | Set `MEM_LIMIT=1048576` to refuse the page every buffer of 1 MB or more for the whole run (the field state); 2026.12.06.3 completes a 427 MB receive that way. A whole transfer pushed into the real receiver (decoder, IndexedDB resume log, final CRC/SHA-256 check, file assembly) while measuring Chrome's total memory; the sender is simulated in Node and never holds the file | `node memtest.js lightwire-test.html 1024 2700` |
 
 `memtest.js` reads process memory from `/proc`, so its memory figures need
@@ -44,6 +46,35 @@ The fixes they cover (now in `src/`):
   1.5x the size: at K=165,000 that asked for 6 MB at 42% of the codes and 9 MB at
   56%, where the field receiver froze twice. They now live in 256 KB pages, so no
   request reaches 1 MB at any file size.
+
+- 2026.12.06.4: field report on 2026.12.06.3: the memory warning came and went,
+  and on a setup that had read well the advice said "the codes are too small
+  for this camera (1.8 px/module)". Cause: each camera frame cost two fresh
+  full-size buffers (an ImageBitmap on the page, then getImageData in a
+  worker; 8 MB each at 1080p, 30-60 times a second). When memory was tight
+  those failed inside the workers, which answered "nothing found" without a
+  word; fewer codes were caught, and the advice's first matching rule was
+  "too small" because 2700 B codes always measure under 3 px/module. The
+  memory message was also overwritten by the advice every 2 s. Now the camera
+  frame is handed to the worker as it is and copied into one pixel buffer the
+  worker keeps (VideoFrame.copyTo, RGBA), with the old route as fallback;
+  worker failures are counted on the status line; a worker whose decoder
+  aborted is replaced; and while memory is being refused the advice says so
+  and nothing else.
+
+## Results for 2026.12.06.4 (same machine, fake 1080p camera at 30 frames/s, 3x3 grid)
+
+| Test | 2026.12.06.3 | 2026.12.06.4 |
+|---|---|---|
+| `churn.js`, 40 s: Chrome RSS mean / peak | 1833 / 1939 MB | 1298 / 1390 MB |
+| `churn.js`: camera frames decoded | 23 of 31 per s | 30 of 30 per s |
+| `oom-worker.js`: workers refused 1 MB+ for 20 s | (codes lost silently) | 0 codes/s, advice names memory, status counts "frames not read" |
+| `oom-worker.js`: memory back | | 45 codes/s, normal advice |
+| `oom-worker.js`: bitmap fallback route | | 41 codes/s |
+| `oom.js` 8 MB, `hang.js recv mute` | pass | pass (51 codes/s; 2 workers replaced) |
+
+`smoke-playwright.mjs` fails its "file recovered through 25% loss" check on
+2026.12.06.3 and 2026.12.06.4 alike; not caused by this change.
 
 ## Results on 6 December 2026 (Linux, 2 cores, 8 GB, Chrome headless)
 
