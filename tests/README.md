@@ -3,10 +3,12 @@
 See `../docs/TESTING.md` for the full inventory, recorded results, and the
 known-expected `zxcheck.js` failure on dense codes.
 
+Size-limit, long-run, stall and memory tests: see `README-longrun.md`.
+
 Quick start:
 
     node test.js        # codec under frame loss
-    node test2.js       # crypto + gzip + full pipeline
+    node test2.js       # gzip + full pipeline (passphrase encryption was removed)
 
 End-to-end tests need a headless Chrome. They run against `src/test-copy.html`,
 which `assemble.py` produces alongside the shipped build, so build before

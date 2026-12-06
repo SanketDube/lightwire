@@ -8,7 +8,7 @@ Outputs:
   ../dist/lightwire.html   the shipped artifact
   ./test-copy.html         same file plus test hooks (tests run against this)
 """
-import base64, os
+import base64, gzip, os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VENDOR = os.path.join(HERE, "vendor")
@@ -21,14 +21,12 @@ def read(path, mode="r"):
 
 
 # --- core.js, stripped of its Node export tail and wrapped as the LW namespace ---
-core = read(os.path.join(HERE, "core.js")).split('if (typeof module !== "undefined")')[0]
+core = read(os.path.join(HERE, "core.js")).split('if (typeof module !== "undefined")')[0].rstrip("\n")
+# Names the page sees on LW. Order is kept stable so the build is reproducible.
+EXPORTS = ("sha256Init,sha256Update,sha256Final,sha256Sync,crc32Update,crc32Async,yieldTask,containerReserve,sealContainer,openContainerParts,partsLength,sha256Parts,sha256Blob,base45Encode,base45Decode,crc32,makeEncoder,makeDecoder,parseHeader,buildContainer,openContainer,FLAG_ENC,FLAG_GZ,rungOf,withRung,gzipBytes,gunzipBytes,sha256Hex,subtleOK").split(",")
 core = (
     "var LW=(function(){\n" + core +
-    "\nreturn {base45Encode:base45Encode,base45Decode:base45Decode,crc32:crc32,makeEncoder:makeEncoder,"
-    "makeDecoder:makeDecoder,parseHeader:parseHeader,buildContainer:buildContainer,openContainer:openContainer,"
-    "FLAG_ENC:FLAG_ENC,FLAG_GZ:FLAG_GZ,rungOf:rungOf,withRung:withRung,"
-    "gzipBytes:gzipBytes,gunzipBytes:gunzipBytes,"
-    "encryptBytes:encryptBytes,decryptBytes:decryptBytes,sha256Hex:sha256Hex,subtleOK:subtleOK};\n})();"
+    "\nreturn {" + ",".join(n + ":" + n for n in EXPORTS) + "};\n})();"
 )
 
 # The QR generator + core go into a <script type="text/plain"> block so the same
@@ -37,7 +35,10 @@ libsrc = read(os.path.join(VENDOR, "qrcode-generator.js")) + "\n;\n" + core
 assert "</scr" + "ipt" not in libsrc.lower(), "libsrc would break the text/plain block"
 
 tpl = read(os.path.join(HERE, "template.html"))
-zxb64 = base64.b64encode(read(os.path.join(VENDOR, "zxing_reader.wasm"), "rb")).decode()
+# The ZXing wasm travels gzip-compressed (940 KB -> 400 KB); the page inflates it
+# with DecompressionStream. mtime=0 keeps the build byte-for-byte reproducible.
+zxb64 = base64.b64encode(gzip.compress(read(os.path.join(VENDOR, "zxing_reader.wasm"), "rb"),
+                                       compresslevel=9, mtime=0)).decode()
 
 # The shipped file is meant to travel alone -- emailed to yourself, carried on a
 # stick -- so a sibling LICENSE file does not travel with it. The attribution
@@ -87,7 +88,13 @@ hooks = (
     'window.__calFinish=finishCal;window.__calLadder=CAL_LADDER;'
     'window.__calTiming=function(ms,settle,quiet){CAL_MS=ms;CAL_SETTLE=settle;CAL_QUIET=quiet};'
     'window.__calFps=function(){return CAL_FPS};window.__calAim=function(){return calAiming};''window.__aim=function(){return aimSt};window.__calHeld=function(){return calHeld};'
-    'window.__takeRec=takeRecommendation;\nsetRole("send");'
+    'window.__takeRec=takeRecommendation;'
+    # long-run, stall and memory tests (tests/README-longrun.md)
+    'window.__rx=function(){return RX};window.__rs=function(){return RS};'
+    'window.__restarts=function(){return {send:senderRestarts,recv:activeEngine&&activeEngine.restarts?activeEngine.restarts():-1,'
+    'live:activeEngine&&activeEngine.live?activeEngine.live():-1}};'
+    'window.__st=function(){return {scanning:scanning,read:readCount,pend:pendingGen,active:activeN,hold:rHold.size,sent:sent}};'
+    '\nsetRole("send");'
 )
 with open(os.path.join(HERE, "test-copy.html"), "w") as f:
     f.write(out.replace('setRole("send");', hooks))
